@@ -1,0 +1,7 @@
+video,stage,error,time
+7tNTh6KlXXU,heatmap,no heatmap returned,2026-11-21T09:11:00+00:00
+X7LGPCA0Q5c,heatmap,no heatmap returned,2026-11-21T09:11:11+00:00
+7tNTh6KlXXU,heatmap,no heatmap returned,2026-11-21T09:11:51+00:00
+X7LGPCA0Q5c,heatmap,no heatmap returned,2026-11-21T09:12:02+00:00
+DxL2HoqLbyA,audio,"ERROR: [download] Got error: (<HTTPSConnection(host='rr4---sn-gwpa-qxae7.googlevideo.com', port=443) at 0x1072401a0>, 'Connection to rr4---sn-gwpa-qxae7.googlevideo.com timed out. (connect timeout=20.0)'). Giving up after 5 retries",2026-11-21T09:16:13+00:00
+sN9WCeBeaPA,audio,"ERROR: [download] Got error: (<HTTPSConnection(host='rr7---sn-gwpa-a3vy.googlevideo.com', port=443) at 0x10727b4a0>, 'Connection to rr7---sn-gwpa-a3vy.googlevideo.com timed out. (connect timeout=20.0)'). Giving up after 5 retries",2026-11-21T09:19:19+00:00

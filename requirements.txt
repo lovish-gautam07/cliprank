@@ -1,0 +1,8 @@
+yt-dlp==2026.10.26
+faster-whisper==1.2.1
+librosa==1.0.1
+lightgbm==4.7.0
+sentence-transformers==6.3.0
+pytest==9.2.0
+pandas==3.1.1
+pyarrow==26.0.1
