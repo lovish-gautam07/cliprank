@@ -1,0 +1,16 @@
+{
+ "audio": "data/audio/sN9WCeBeaPA.webm",
+ "model": "small",
+ "device": "cpu",
+ "compute_type": "int8",
+ "cpu_count": 10,
+ "language": "hi",
+ "language_prob": 0.921,
+ "audio_s": 1346.1,
+ "model_load_s": 1.9,
+ "transcribe_s": 933.3,
+ "S": 1.44,
+ "N_cap_from_budget": 80,
+ "segments": 498,
+ "words": 3259
+}

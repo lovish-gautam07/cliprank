@@ -17,7 +17,7 @@ from pathlib import Path
 
 from faster_whisper import WhisperModel
 
-from audio import load_audio
+from audio import SAMPLE_RATE, load_audio
 
 BUDGET_HOURS = 25
 AVG_VIDEO_HOURS = 0.375
@@ -34,14 +34,20 @@ def main() -> None:
     parser.add_argument("audio")
     parser.add_argument("--model", default="small")
     parser.add_argument("--device", default="cpu", help="cpu, or mps (experimental) on Apple Silicon")
+    parser.add_argument("--compute-type", default="int8", help="int8 for cpu; try float16 for mps")
+    parser.add_argument("--start", type=float, default=0, help="only transcribe from this second")
+    parser.add_argument("--seconds", type=float, help="only transcribe this many seconds")
     args = parser.parse_args()
 
     t0 = time.perf_counter()
-    model = WhisperModel(args.model, device=args.device, compute_type="int8")
+    model = WhisperModel(args.model, device=args.device, compute_type=args.compute_type)
     load_s = time.perf_counter() - t0
 
     t0 = time.perf_counter()
     samples = load_audio(args.audio)  # decoding is timed too: the real pipeline pays for it
+    first = int(args.start * SAMPLE_RATE)
+    last = None if args.seconds is None else first + int(args.seconds * SAMPLE_RATE)
+    samples = samples[first:last]
     segments, info = model.transcribe(samples)
     segments = list(segments)  # transcription actually runs while this generator is consumed
     transcribe_s = time.perf_counter() - t0
@@ -51,9 +57,10 @@ def main() -> None:
         "audio": args.audio,
         "model": args.model,
         "device": args.device,
-        "compute_type": "int8",
+        "compute_type": args.compute_type,
         "cpu_count": os.cpu_count(),
         "language": info.language,
+        "language_prob": round(info.language_probability, 3),
         "audio_s": round(info.duration, 1),
         "model_load_s": round(load_s, 1),
         "transcribe_s": round(transcribe_s, 1),
@@ -63,12 +70,19 @@ def main() -> None:
         "words": sum(len(s.text.split()) for s in segments),
     }
     print(json.dumps(result, indent=1))
+    stem = Path(args.audio).stem
+    if args.start or args.seconds:
+        stem += f".{int(args.start)}s-{int(args.start + info.duration)}s"
+    bench = Path("data/bench") / f"{stem}.{args.model}.{args.device}-{args.compute_type}.json"
+    bench.parent.mkdir(parents=True, exist_ok=True)
+    bench.write_text(json.dumps(result, indent=1) + "\n")
 
     # Keep the transcript for later feature work (data/transcripts is not committed).
-    out = Path("data/transcripts") / (Path(args.audio).stem + ".json")
+    out = Path("data/transcripts") / f"{stem}.{args.model}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(
-        [{"start": s.start, "end": s.end, "text": s.text} for s in segments], ensure_ascii=False))
+        [{"start": args.start + s.start, "end": args.start + s.end, "text": s.text} for s in segments],
+        ensure_ascii=False))
 
 
 if __name__ == "__main__":

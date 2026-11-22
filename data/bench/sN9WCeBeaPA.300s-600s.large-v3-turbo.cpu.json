@@ -1,0 +1,16 @@
+{
+ "audio": "data/audio/sN9WCeBeaPA.webm",
+ "model": "large-v3-turbo",
+ "device": "cpu",
+ "compute_type": "int8",
+ "cpu_count": 10,
+ "language": "hi",
+ "language_prob": 0.907,
+ "audio_s": 300.0,
+ "model_load_s": 410.6,
+ "transcribe_s": 337.3,
+ "S": 0.89,
+ "N_cap_from_budget": 55,
+ "segments": 97,
+ "words": 789
+}
