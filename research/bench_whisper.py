@@ -1,7 +1,7 @@
 """Measure how fast faster-whisper transcribes on this machine, and what dataset size that allows.
 
 Usage:
-    python bench_whisper.py data/audio/VIDEO_ID.webm [--model small]
+    python research/bench_whisper.py data/audio/VIDEO_ID.webm [--model small]
 
 S = audio seconds / transcription seconds   (S = 2 means a 20-minute video takes 10 minutes)
 N = min(80, floor(25 * S / 0.375)), rounded down to a multiple of 5
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from faster_whisper import WhisperModel
 
-from audio import SAMPLE_RATE, load_audio
+from cliprank.audio import SAMPLE_RATE, load_audio
 
 BUDGET_HOURS = 25
 AVG_VIDEO_HOURS = 0.375

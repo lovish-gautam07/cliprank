@@ -6,3 +6,6 @@ data/transcripts/
 data/*.tmp
 .DS_Store
 data/captions/
+runs/
+*.egg-info/
+build/

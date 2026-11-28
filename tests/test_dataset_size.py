@@ -1,4 +1,4 @@
-from bench_whisper import videos_allowed
+from research.bench_whisper import videos_allowed
 
 
 def test_speed_1_gives_65_videos():

@@ -1,7 +1,7 @@
 """Check whether a sentence-embedding model understands Hindi, on a few hand-written sentence pairs.
 
 Usage:
-    python check_embeddings.py
+    python research/check_embeddings.py
 
 Each pair below says the same thing in two different ways. A model that understands the
 language gives a pair a higher similarity than two unrelated sentences, and finds each

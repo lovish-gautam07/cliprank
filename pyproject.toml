@@ -1,0 +1,20 @@
+[project]
+name = "cliprank"
+version = "0.1.0"
+description = "Paste a long video link, get ranked 9:16 clips with burned-in captions."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "yt-dlp",
+    "faster-whisper",
+    "numpy",
+]
+
+[project.scripts]
+cliprank = "cliprank.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["cliprank"]

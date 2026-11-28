@@ -1,9 +1,9 @@
 """Collect YouTube "Most replayed" heatmaps (and optionally audio) for ClipRank.
 
 Usage:
-    python collect.py VIDEO_ID_OR_URL [...]            # heatmap only
-    python collect.py --file data/videos.txt           # one id/URL per line
-    python collect.py --audio VIDEO_ID [...]           # heatmap + small audio file
+    python research/collect.py VIDEO_ID_OR_URL [...]            # heatmap only
+    python research/collect.py --file data/videos.txt           # one id/URL per line
+    python research/collect.py --audio VIDEO_ID [...]           # heatmap + small audio file
 
 Re-running is safe: videos already in data/heatmaps.json are skipped, and audio
 already listed in data/archive.txt is not downloaded again.

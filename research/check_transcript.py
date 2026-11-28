@@ -1,7 +1,7 @@
 """Compare a Whisper transcript with YouTube's automatic captions for the same video.
 
 Usage:
-    python check_transcript.py data/transcripts/ID.small.json data/captions/ID.hi-orig.json3
+    python research/check_transcript.py data/transcripts/ID.small.json data/captions/ID.hi-orig.json3
 
 YouTube's automatic captions are not ground truth (they come from another speech
 recogniser), so the error rates measure how much two recognisers disagree. High
