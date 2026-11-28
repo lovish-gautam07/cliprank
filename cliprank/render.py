@@ -1,0 +1,170 @@
+"""Cut one 9:16 clip with ffmpeg: word-by-word captions and a hook title burned in.
+
+Layouts (1080x1920 output):
+- blur: the full frame in the middle over a blurred, darkened copy of itself (nothing cropped)
+- crop: the centre of the frame scaled to fill 9:16 (good for one speaker in the middle)
+
+Captions come from Whisper's word timings: up to 3 words on screen, the spoken word in yellow.
+Output has no watermark and its metadata is stripped (-map_metadata -1).
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+from typing import Sequence
+
+from cliprank.features import hook_strength
+from cliprank.transcript import Sentence, Word
+
+W, H = 1080, 1920
+YELLOW = "&H0000D7FF&"  # ASS colours are &HAABBGGRR
+LATIN_FONT = "Arial Black"
+DEVANAGARI_FONT = "Kohinoor Devanagari"
+LAYOUTS = ("blur", "crop")
+
+# Vertical positions (top of the text block, in pixels) per layout.
+POSITIONS = {
+    "blur": {"title": 300, "caption": 1330},  # 16:9 frame sits at about y 616..1224
+    "crop": {"title": 200, "caption": 1300},
+}
+
+
+def font_for(language: str) -> str:
+    return LATIN_FONT if language == "en" else DEVANAGARI_FONT
+
+
+def padded_bounds(words: Sequence[Word], start: float, end: float, duration: float,
+                  pre: float = 0.15, post: float = 0.35) -> tuple[float, float]:
+    """Add a little air around the clip without reaching into the neighbouring words."""
+    prev_end = max((w.end for w in words if w.end <= start), default=None)
+    next_start = min((w.start for w in words if w.start >= end), default=None)
+    # Stop halfway to the neighbouring word; with no neighbour, only the video's edges limit it.
+    lo = (prev_end + start) / 2 if prev_end is not None else 0.0
+    hi = (end + next_start) / 2 if next_start is not None else duration
+    new_start = max(start - pre, lo, 0.0)
+    new_end = min(end + post, hi, duration)
+    return new_start, new_end
+
+
+def make_title(sentences: Sequence[Sentence], max_words: int = 9) -> str:
+    """Pick the most hook-like of the clip's first three sentences; shorten it if needed.
+
+    This is extraction, not writing: the title is always the speaker's own words.
+    """
+    if not sentences:
+        return ""
+    best = max(sentences[:3], key=hook_strength)  # max keeps the earliest on ties
+    words = best.text.split()
+    if len(words) <= max_words:
+        return best.text.rstrip(".,;:।")
+    return " ".join(words[:max_words - 1]).rstrip(".,;:।") + "…"
+
+
+def ass_escape(text: str) -> str:
+    """Make text safe inside an ASS Dialogue line ({ } start override tags, \\ starts escapes)."""
+    return re.sub(r"\s+", " ", text.replace("\\", "/").replace("{", "(").replace("}", ")")).strip()
+
+
+def ass_time(t: float) -> str:
+    t = max(t, 0.0)
+    cs = int(round(t * 100))
+    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
+
+
+def caption_chunks(words: Sequence[Word], max_words: int = 3, max_span: float = 1.6,
+                   max_gap: float = 0.5) -> list[list[Word]]:
+    chunks: list[list[Word]] = []
+    for w in words:
+        cur = chunks[-1] if chunks else None
+        if (cur is None or len(cur) >= max_words or w.end - cur[0].start > max_span
+                or w.start - cur[-1].end > max_gap or cur[-1].text.endswith((".", "?", "!", ",", "।"))):
+            chunks.append([w])
+        else:
+            cur.append(w)
+    return chunks
+
+
+def build_ass(words: Sequence[Word], clip_start: float, clip_end: float, title: str,
+              font: str, layout: str = "blur") -> str:
+    """ASS subtitle file for one clip. Times in `words` are source-video seconds."""
+    pos = POSITIONS[layout]
+    dur = clip_end - clip_start
+    head = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,{font},76,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,6,2,8,70,70,{pos['caption']},1
+Style: Title,{font},80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,6,0,8,60,60,{pos['title']},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    lines = []
+    if title:
+        lines.append(f"Dialogue: 0,{ass_time(0)},{ass_time(dur)},Title,,0,0,0,,{ass_escape(title)}")
+    inside = [w for w in words if w.start >= clip_start - 1e-6 and w.end <= clip_end + 1e-6]
+    chunks = caption_chunks(inside)
+    for ci, chunk in enumerate(chunks):
+        next_chunk_start = chunks[ci + 1][0].start if ci + 1 < len(chunks) else clip_end
+        chunk_end = min(chunk[-1].end + 0.3, next_chunk_start)
+        for wi, w in enumerate(chunk):
+            t0 = w.start
+            t1 = chunk[wi + 1].start if wi + 1 < len(chunk) else chunk_end
+            text = " ".join(
+                f"{{\\c{YELLOW}}}{ass_escape(x.text)}{{\\r}}" if xi == wi else ass_escape(x.text)
+                for xi, x in enumerate(chunk))
+            lines.append(f"Dialogue: 1,{ass_time(t0 - clip_start)},{ass_time(t1 - clip_start)},Cap,,0,0,0,,{text}")
+    return head + "\n".join(lines) + "\n"
+
+
+def filter_graph(layout: str, ass_name: str, dur: float) -> str:
+    if layout not in LAYOUTS:
+        raise ValueError(f"layout must be one of {LAYOUTS}")
+    if layout == "blur":
+        video = (f"[0:v]split[bg][fg];"
+                 f"[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                 f"boxblur=30:3,eq=brightness=-0.25[bgb];"
+                 f"[fg]scale={W}:{H}:force_original_aspect_ratio=decrease[fgs];"
+                 f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2-40,fps=30,subtitles=filename={ass_name}[vo]")
+    else:
+        video = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                 f"fps=30,subtitles=filename={ass_name}[vo]")
+    fade_out = max(dur - 0.15, 0.0)
+    audio = (f"[0:a]afade=t=in:d=0.05,afade=t=out:st={fade_out:.3f}:d=0.15,"
+             f"loudnorm=I=-14:TP=-1.5:LRA=11[ao]")
+    return video + ";" + audio
+
+
+def ffmpeg_command(src: str, out_name: str, start: float, end: float, ass_name: str,
+                   layout: str = "blur") -> list[str]:
+    dur = end - start
+    return ["ffmpeg", "-y", "-nostdin", "-v", "error",
+            "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", src,
+            "-filter_complex", filter_graph(layout, ass_name, dur),
+            "-map", "[vo]", "-map", "[ao]",
+            "-c:v", "libx264", "-crf", "21", "-preset", "medium", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
+            "-movflags", "+faststart", "-map_metadata", "-1", out_name]
+
+
+def render_clip(src: str | Path, out_path: Path, start: float, end: float, words: Sequence[Word],
+                title: str, language: str, layout: str = "blur", font: str | None = None) -> Path:
+    """Write out_path (.mp4) and its .ass captions next to it."""
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    ass_path = out_path.with_suffix(".ass")
+    ass_path.write_text(build_ass(words, start, end, title, font or font_for(language), layout),
+                        encoding="utf-8")
+    # Run inside the output folder so the subtitles filter gets a plain file name
+    # (full paths would need filtergraph escaping for ':' and '\\').
+    cmd = ffmpeg_command(str(Path(src).resolve()), out_path.name, start, end, ass_path.name, layout)
+    subprocess.run(cmd, check=True, cwd=out_path.parent, capture_output=True)
+    return out_path
+
