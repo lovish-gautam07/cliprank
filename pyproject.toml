@@ -9,6 +9,11 @@ dependencies = [
     "numpy",
 ]
 
+[project.optional-dependencies]
+web = ["fastapi", "uvicorn"]
+eval = ["pandas", "pyarrow"]
+test = ["pytest", "httpx"]
+
 [project.scripts]
 cliprank = "cliprank.cli:main"
 
@@ -18,3 +23,6 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["cliprank"]
+
+[tool.setuptools.package-data]
+cliprank = ["static/*.html"]

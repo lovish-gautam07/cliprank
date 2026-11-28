@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClipRank</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --panel: #ffffff; --text: #1d1d1f; --muted: #6b6b70; --line: #e3e3e0;
+    --accent: #e8a400; --accent-text: #1d1d1f; --error: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #121214; --panel: #1c1c1f; --text: #ededf0; --muted: #9a9aa2; --line: #2c2c31;
+            --accent: #ffc233; --accent-text: #121214; --error: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { font-size: 28px; margin: 0 0 4px; letter-spacing: -0.02em; }
+  .lede { color: var(--muted); margin: 0 0 28px; }
+  form { display: grid; grid-template-columns: 1fr auto auto auto; gap: 10px; }
+  input, select, button { font: inherit; padding: 11px 14px; border-radius: 10px;
+                          border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { background: var(--accent); color: var(--accent-text); border: 0; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: wait; }
+  @media (max-width: 640px) { form { grid-template-columns: 1fr 1fr; } form input { grid-column: 1 / -1; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-top: 22px; }
+  .stages { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 12px; padding: 0; list-style: none; }
+  .stages li { font-size: 14px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .stages li.done { color: var(--text); }
+  .stages li.now { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width 0.4s; }
+  .bar.busy > div { width: 30%; animation: slide 1.2s infinite ease-in-out; }
+  @keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
+  .meta { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
+  .error { color: var(--error); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; margin-top: 18px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; }
+  .card video { width: 100%; aspect-ratio: 9 / 16; background: #000; display: block; }
+  .card .body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .card .title { font-weight: 600; line-height: 1.3; }
+  .card .facts { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .card a { margin-top: auto; text-align: center; text-decoration: none; padding: 8px; border-radius: 8px;
+            background: var(--accent); color: var(--accent-text); font-weight: 600; font-size: 14px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ClipRank</h1>
+  <p class="lede">Paste a YouTube link. ClipRank transcribes it on this Mac, ranks every 20–60&nbsp;s stretch of speech, and cuts the best ones as 9:16 clips with captions.</p>
+
+  <form id="form">
+    <input id="url" type="url" placeholder="https://www.youtube.com/watch?v=…" required aria-label="YouTube link">
+    <select id="top" aria-label="Number of clips">
+      <option value="3">3 clips</option><option value="5" selected>5 clips</option><option value="8">8 clips</option>
+    </select>
+    <select id="layout" aria-label="Layout">
+      <option value="blur" selected>Full frame + blur</option><option value="crop">Centre crop</option>
+    </select>
+    <button id="go" type="submit">Find clips</button>
+  </form>
+
+  <section id="status" class="panel" hidden aria-live="polite">
+    <ul class="stages" id="stages">
+      <li data-stage="download">Download</li><li data-stage="transcribe">Transcribe</li>
+      <li data-stage="rank">Rank</li><li data-stage="render">Cut clips</li>
+    </ul>
+    <div class="bar" id="bar"><div></div></div>
+    <p class="meta" id="message"></p>
+  </section>
+
+  <section id="results" hidden>
+    <div class="panel">
+      <strong id="video-title"></strong>
+      <p class="meta" id="video-meta"></p>
+    </div>
+    <div class="grid" id="grid"></div>
+  </section>
+</main>
+
+<script>
+const STAGES = ["download", "transcribe", "rank", "render"];
+const $ = (id) => document.getElementById(id);
+let timer = null;
+
+function fmtTime(s) {
+  const m = Math.floor(s / 60), r = Math.floor(s % 60);
+  return `${m}:${String(r).padStart(2, "0")}`;
+}
+
+function showStage(job) {
+  const idx = STAGES.indexOf(job.stage);
+  document.querySelectorAll("#stages li").forEach((li, i) => {
+    li.className = job.status === "done" || i < idx ? "done" : (i === idx ? "now" : "");
+  });
+  const bar = $("bar"), fill = bar.firstElementChild;
+  const known = typeof job.progress === "number" && job.status === "running";
+  bar.classList.toggle("busy", job.status === "running" && !known);
+  fill.style.width = job.status === "done" ? "100%" : (known ? `${Math.round(job.progress * 100)}%` : "");
+  const msg = $("message");
+  msg.classList.toggle("error", job.status === "error");
+  msg.textContent = job.status === "error" ? job.error
+    : job.status === "queued" ? "Waiting for the previous job to finish…"
+    : job.status === "done" ? "Done."
+    : `${job.stage}${known ? ` ${Math.round(job.progress * 100)}%` : "…"}`;
+}
+
+function showResults(job) {
+  $("results").hidden = false;
+  $("video-title").textContent = job.title;
+  const t = job.timings_s || {};
+  const total = Object.values(t).reduce((a, b) => a + b, 0);
+  $("video-meta").textContent =
+    `Ranked by ${job.scorer === "heatmap" ? "YouTube's replay heatmap" : "the transcript and audio rules"} · ` +
+    `${job.language}, Whisper ${job.model} · ${Math.round(total)} s total`;
+  const grid = $("grid");
+  grid.replaceChildren();
+  for (const c of job.clips) {
+    const card = document.createElement("article");
+    card.className = "card";
+    const video = document.createElement("video");
+    video.src = c.url; video.controls = true; video.preload = "metadata"; video.playsInline = true;
+    const body = document.createElement("div"); body.className = "body";
+    const title = document.createElement("div"); title.className = "title";
+    title.textContent = `${c.rank}. ${c.title || "(no title)"}`;
+    const facts = document.createElement("div"); facts.className = "facts";
+    facts.textContent = `from ${fmtTime(c.start)} · ${c.duration.toFixed(0)} s` +
+      (c.replay_heat !== null ? ` · replay ${c.replay_heat.toFixed(2)}` : ` · score ${c.score.toFixed(2)}`);
+    const link = document.createElement("a");
+    link.href = c.url; link.textContent = "Download"; link.setAttribute("download", "");
+    body.append(title, facts, link);
+    card.append(video, body);
+    grid.append(card);
+  }
+}
+
+async function poll(id) {
+  const res = await fetch(`/api/jobs/${id}`);
+  const job = await res.json();
+  showStage(job);
+  if (job.status === "done") { showResults(job); finish(); }
+  else if (job.status === "error") { finish(); }
+  else { timer = setTimeout(() => poll(id), 1500); }
+}
+
+function finish() { $("go").disabled = false; clearTimeout(timer); }
+
+$("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("go").disabled = true;
+  $("results").hidden = true;
+  $("status").hidden = false;
+  const res = await fetch("/api/jobs", {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({url: $("url").value, top: Number($("top").value), layout: $("layout").value}),
+  });
+  const job = await res.json();
+  if (!res.ok) {
+    showStage({status: "error", stage: "", error: job.detail || "Something went wrong."});
+    finish();
+    return;
+  }
+  showStage(job);
+  poll(job.id);
+});
+</script>
+</body>
+</html>
