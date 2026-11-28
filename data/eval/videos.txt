@@ -1,0 +1,30 @@
+# ClipRank evaluation set: YouTube videos under the Creative Commons Attribution licence.
+# Found on 28 Nov 2026 with YouTube's Creative Commons search filter (12 queries), then kept if
+# 8 to 60 min long, at least 200k views, licence = CC BY and a replay heatmap present.
+# Two political speeches were left out to keep the set neutral. Chosen before any evaluation ran.
+# id  | channel | language (YouTube) | duration s | title
+rO3HE0O_d3g  # Ruddy | en-US | 1209 | Tyler1 On His Past, Fatherhood and Mental Health
+1PV7Hy_8fhA  # TEDx Talks | en | 910 | Reprogramming your brain to overcome fear: Olympia LePoint a
+xnLoToJVQH4  # TEDx Talks | en | 956 | Happiness is all in your mind: Gen Kelsang Nyema at TEDxGree
+4c2grKhiKEw  # TEDx Talks | en | 871 | How to Relieve the Stress of Caring for an Aging Parent: Amy
+Ag1AKIl_2GM  # TEDx Talks | None | 820 | Free software, free society: Richard Stallman at TEDxGeneva 
+kYXiegTXsEs  # TEDx Talks | en | 1285 | The value of travel | Rick Steves | TEDxRainier
+7jyokhjUCyk  # TEDx Talks | en | 956 | What Can We Learn From Expert Gamblers?: Dylan Evans at TEDx
+nXcU8x_xK18  # TEDx Talks | None | 739 | The erosion of empathy | Simon Baron Cohen | TEDxHousesofPar
+GulR9jLZeq0  # vlogbrothers | en | 499 | Why I Didn't Buy TED
+A7ktYbVwr90  # TEDx Talks | en | 1064 | Climate change is simple: David Roberts at TEDxTheEvergreenS
+hvDjh4l-VHo  # TEDx Talks | en | 890 | Play, passion, purpose: Tony Wagner at TEDxNYED
+qM4TXMBGLdY  # TEDx Talks | en | 807 | How PechaKucha Changed My Life: Eddie Selover at TEDxOrlando
+HeRus3NVbwE  # TEDx Talks | None | 796 | TEDxSydney - Richard Gill - The Value of Music Education
+3zHMKPpSHWA  # Barely Accurate | en | 601 | How did the British Colonize India?⚔️- Barely Accurate
+IkBJU8BbrUs  # Plainly Difficult | en-US | 2438 | Part 1 The Chernobyl Disaster Explained 1986  | A Brief Hist
+wDE2iilwsB8  # Sadhguru Hindi | hi | 2388 | इनर मैनेजमेंट: आंतरिक खुशहाली का राज | Inner Management | Sa
+CBYhVcO4WgI  # YC Root Access | en-US | 2633 | Lecture 1 - How to Start a Startup (Sam Altman, Dustin Mosko
+Fj-INVmmILo  # vlogbrothers | en | 764 | The Productivity Lie
+zBnrkKdNboI  # Michaela Bento | en-US | 1217 | TOP 1% WOMAN ROUTINE: how to stay productive, healthy + disc
+c1cIYso4VHo  # The Tech Girl | en-US | 838 | 16 MUST KNOW iPad Tips & Tricks | Increase iPad Productivity
+i_wdeSO0VxI  # The Tech Girl | en-US | 656 | Apple Notes + Reminders + Calendars - The PERFECT PRODUCTIVI
+_4n7qr4hx0E  # Naman Jain | hi | 1740 | LADKI KA CHAKKAR | STAND UP COMEDY BY NAMAN JAIN
+Pe2zP3D1GMU  # Comedian_Sunny | hi | 962 | THARKI (Part- 1) | Stand-up Comedy by Sunny & Bunny
+sn2utqRUAA0  # Naman Jain | hi | 643 | "Bulb Laga De Re" | Stand Up Comedy | Crowd Work ft. Naman J
+suATPK45sjk  # EngX Space | en-US | 671 | How to Become a Great Software Developer — Best Advice from 

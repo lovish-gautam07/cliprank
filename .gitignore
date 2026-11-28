@@ -9,3 +9,6 @@ data/captions/
 runs/
 *.egg-info/
 build/
+data/eval/audio/
+data/eval/transcripts/
+data/eval/prepare.log
