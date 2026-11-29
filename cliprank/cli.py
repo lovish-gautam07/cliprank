@@ -1,4 +1,4 @@
-"""Command line: cliprank run | render | eval-prepare | eval | serve."""
+"""Command line: cliprank run | render | eval-prepare | eval | serve | trends | channel | autopilot."""
 
 from __future__ import annotations
 
@@ -59,7 +59,34 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--port", type=int, default=8000)
     sv.add_argument("--out", type=Path, default=Path("runs"))
 
+    tr = sub.add_parser("trends", help="show what is trending on a clip channel's sources")
+    tr.add_argument("channel", nargs="?", help="channel name from channels.toml")
+    tr.add_argument("--discover", nargs="+", metavar="QUERY",
+                    help="search Creative Commons videos and suggest source channels to check")
+    tr.add_argument("--config", type=Path, default=Path("channels.toml"))
+    tr.add_argument("--out", type=Path, default=Path("runs"))
+
+    ch = sub.add_parser("channel", help="sign a clip channel in to YouTube, or show sign-in status")
+    ch.add_argument("action", choices=["login", "status"])
+    ch.add_argument("name", nargs="?")
+    ch.add_argument("--config", type=Path, default=Path("channels.toml"))
+
+    ap = sub.add_parser("autopilot", help="daily: trending video -> clips -> scheduled YouTube uploads")
+    ap.add_argument("action", choices=["run", "posts", "install", "uninstall", "status"])
+    ap.add_argument("names", nargs="*", help="channels to run (default: all in channels.toml)")
+    ap.add_argument("--dry-run", action="store_true", help="find and cut clips but upload nothing")
+    ap.add_argument("--at", default="07:30", help="daily run time for install, HH:MM (default 07:30)")
+    ap.add_argument("--config", type=Path, default=Path("channels.toml"))
+    ap.add_argument("--out", type=Path, default=Path("runs"))
+
     args = parser.parse_args(argv)
+    if args.cmd in ("trends", "channel", "autopilot"):
+        from cliprank import autopilot_cli
+        try:
+            return autopilot_cli.dispatch(args)
+        except (ValueError, RuntimeError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 2
 
     if args.cmd == "run":
         from cliprank.pipeline import Settings, run, summary

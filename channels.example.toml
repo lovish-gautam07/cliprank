@@ -1,0 +1,28 @@
+# Copy this file to channels.toml and edit it. One [channels.<name>] table per clip channel.
+# The name is yours (lowercase); `cliprank channel login <name>` links it to a YouTube channel.
+
+[channels.talks]
+# Source channels this clip channel may clip: UC... channel ids or @handles.
+# Before adding one, check it yourself: is it the original creator (not a re-uploader), and do
+# its own website and terms agree with the CC BY label? TED channels are blocked: TED's own
+# policy forbids clips. `cliprank trends --discover "your topic"` suggests channels to check.
+sources = ["@vlogbrothers"]
+
+# Local times at which a clip goes public. One clip per time, every day.
+post_times = ["09:00", "13:00", "19:00"]
+
+# Start with "private" to see the uploads in YouTube Studio first, then switch to "public".
+privacy = "private"
+
+# Optional settings (defaults shown):
+# language = "en"            # skip language detection
+# max_age_days = 90          # only clip videos uploaded in the last 90 days
+# min_views = 10000
+# min_minutes = 5
+# max_minutes = 180
+# layout = "blur"            # or "crop"
+# require_heatmap = true     # only clip videos with YouTube's "Most replayed" graph
+# days_ahead = 2             # never schedule more than 2 days ahead
+# category_id = "22"         # 22 People & Blogs, 27 Education, 24 Entertainment
+# tags = ["productivity"]    # added as hashtags and tags
+# search = ["science explained"]   # used by `cliprank trends --discover`

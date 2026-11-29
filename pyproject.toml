@@ -12,6 +12,7 @@ dependencies = [
 [project.optional-dependencies]
 web = ["fastapi", "uvicorn"]
 eval = ["pandas", "pyarrow"]
+upload = ["google-api-python-client", "google-auth-oauthlib", "google-auth"]
 test = ["pytest", "httpx"]
 
 [project.scripts]

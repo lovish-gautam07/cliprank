@@ -12,3 +12,4 @@ build/
 data/eval/audio/
 data/eval/transcripts/
 data/eval/prepare.log
+channels.toml

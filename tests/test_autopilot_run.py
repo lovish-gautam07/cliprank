@@ -1,0 +1,252 @@
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from cliprank import autopilot, publish
+from cliprank.autopilot import next_slots, run_channel
+from cliprank.channels import ChannelConfig
+from cliprank.rights import Verdict
+from cliprank.store import Store
+from cliprank.trends import Trend
+
+IST = ZoneInfo("Asia/Kolkata")
+NOW = datetime(2026, 11, 29, 6, 0, tzinfo=timezone.utc)           # 11:30 in India
+SOURCE = {"id": "src00000001", "title": "The Productivity Lie", "channel": "vlogbrothers",
+          "url": "https://www.youtube.com/watch?v=src00000001"}
+
+
+@pytest.fixture(autouse=True)
+def india(monkeypatch):
+    monkeypatch.setattr(autopilot, "local_tz", lambda: IST)
+
+
+def cfg(**kw):
+    base = dict(name="talks", sources=["@vlogbrothers"], post_times=["09:00", "13:00", "19:00"])
+    return ChannelConfig(**{**base, **kw})
+
+
+def trend(vid, ok=True, heat=True):
+    return Trend(id=vid, title=f"Video {vid}", channel="vlogbrothers", views=100_000, age_days=3,
+                 score=33_000, duration_s=900, has_heatmap=heat,
+                 verdict=Verdict(ok, [] if ok else ["licence is standard YouTube, not Creative Commons"]))
+
+
+def fake_finder(*trends):
+    return lambda cfg, skip, now, log: [t for t in trends if not skip(t.id)]
+
+
+def fake_pipeline(tmp_path, n_clips=None, fail=()):
+    calls = []
+
+    def run(url, runs_root, settings):
+        vid = url.rsplit("=", 1)[1]
+        calls.append((vid, settings.top))
+        if vid in fail:
+            raise RuntimeError("HTTP Error 403")
+        run_dir = tmp_path / vid
+        clips = [{"rank": r, "file": f"clips/clip_{r:02d}.mp4", "title": f"Moment {r}", "text": "Some words."}
+                 for r in range(1, (n_clips or settings.top) + 1)]
+        return {"source": {**SOURCE, "id": vid, "video_path": str(run_dir / "source.mp4")}, "clips": clips}
+    run.calls = calls
+    return run
+
+
+class FakeUploader:
+    def __init__(self, fail_names=()):
+        self.bodies, self.fail_names = [], set(fail_names)
+
+    def __call__(self, file, body):
+        if file.name in self.fail_names:
+            raise RuntimeError("quotaExceeded")
+        self.bodies.append(body)
+        return f"yt{len(self.bodies):09d}"
+
+
+def test_next_slots_skip_past_and_taken_times():
+    # 11:30 IST now: 13:00 and 19:00 today are free, then 09:00 tomorrow (13:00 tomorrow is taken).
+    taken = {"2026-11-30T07:30:00+00:00"}
+    slots = next_slots(["09:00", "13:00", "19:00"], 4, NOW, taken, IST, days_ahead=2)
+    assert slots == ["2026-11-29T07:30:00+00:00", "2026-11-29T13:30:00+00:00",
+                     "2026-11-30T03:30:00+00:00", "2026-11-30T13:30:00+00:00"]
+
+
+def test_next_slots_respects_the_lead_time():
+    just_before = datetime(2026, 11, 29, 7, 0, tzinfo=timezone.utc)    # 12:30 IST, 13:00 is too close
+    assert next_slots(["13:00"], 1, just_before, set(), IST, 1) == ["2026-11-30T07:30:00+00:00"]
+
+
+def test_a_day_is_queued_scheduled_and_uploaded(tmp_path):
+    store, up, pipe = Store(tmp_path / "a.db"), FakeUploader(), fake_pipeline(tmp_path)
+    s = run_channel(cfg(), store, tmp_path, now=NOW, log=lambda m: None,
+                    find=fake_finder(trend("v1")), run_pipeline=pipe, uploader=up)
+    assert s["queued"] == 3 and s["uploaded"] == 3 and pipe.calls == [("v1", 3)]
+    statuses = [b["status"] for b in up.bodies]
+    assert all(st["privacyStatus"] == "private" for st in statuses)      # private until publishAt
+    assert [st["publishAt"] for st in statuses] == ["2026-11-29T07:30:00+00:00", "2026-11-29T13:30:00+00:00",
+                                                    "2026-11-30T03:30:00+00:00"]
+    assert "Creative Commons" in up.bodies[0]["snippet"]["description"]
+    assert store.seen("talks", "v1")
+
+
+def test_second_run_the_same_day_tops_up_without_reusing(tmp_path):
+    store, up = Store(tmp_path / "a.db"), FakeUploader()
+    pipe = fake_pipeline(tmp_path)
+    finder = fake_finder(trend("v1"), trend("v2"))
+    run_channel(cfg(), store, tmp_path, now=NOW, log=lambda m: None, find=finder, run_pipeline=pipe, uploader=up)
+    s = run_channel(cfg(), store, tmp_path, now=NOW, log=lambda m: None, find=finder, run_pipeline=pipe, uploader=up)
+    assert pipe.calls == [("v1", 3), ("v2", 3)] and s["queued"] == 3
+    s = run_channel(cfg(days_ahead=1), store, tmp_path, now=NOW, log=lambda m: None, find=finder,
+                    run_pipeline=pipe, uploader=up)
+    assert s["queued"] == 0 and len(pipe.calls) == 2                   # queue full: nothing new
+
+
+def test_rejected_and_failed_sources_are_remembered(tmp_path):
+    store, up = Store(tmp_path / "a.db"), FakeUploader()
+    pipe = fake_pipeline(tmp_path, fail={"bad"})
+    s = run_channel(cfg(), store, tmp_path, now=NOW, log=lambda m: None, run_pipeline=pipe, uploader=up,
+                    find=fake_finder(trend("nocc", ok=False), trend("bad"), trend("good")))
+    assert s["rejected"] == 1 and s["sources"] == ["good"]
+    assert store.seen("talks", "nocc") and not store.seen("talks", "bad")   # failed ones get retried
+    assert [c[0] for c in pipe.calls] == ["bad", "good"]
+
+
+def test_videos_without_a_heatmap_wait(tmp_path):
+    store, pipe = Store(tmp_path / "a.db"), fake_pipeline(tmp_path)
+    s = run_channel(cfg(), store, tmp_path, now=NOW, log=lambda m: None, run_pipeline=pipe, uploader=FakeUploader(),
+                    find=fake_finder(trend("young", heat=False), trend("v1")))
+    assert pipe.calls == [("v1", 3)] and not store.seen("talks", "young")
+    run_channel(cfg(require_heatmap=False, days_ahead=3), store, tmp_path, now=NOW, log=lambda m: None,
+                run_pipeline=pipe, uploader=FakeUploader(), find=fake_finder(trend("young", heat=False)))
+    assert pipe.calls[-1] == ("young", 3)
+
+
+def test_short_video_fills_slots_from_the_next_trend(tmp_path):
+    store, up = Store(tmp_path / "a.db"), FakeUploader()
+    pipe = fake_pipeline(tmp_path, n_clips=2)
+    s = run_channel(cfg(), store, tmp_path, now=NOW, log=lambda m: None, run_pipeline=pipe, uploader=up,
+                    find=fake_finder(trend("v1"), trend("v2")))
+    assert pipe.calls == [("v1", 3), ("v2", 1)] and s["queued"] == 3      # only 3 slots, even if v2 gives 2
+
+
+def test_failed_upload_is_retried_next_run(tmp_path):
+    store = Store(tmp_path / "a.db")
+    pipe = fake_pipeline(tmp_path)
+    run_channel(cfg(), store, tmp_path, now=NOW, log=lambda m: None, find=fake_finder(trend("v1")),
+                run_pipeline=pipe, uploader=FakeUploader(fail_names={"clip_02.mp4"}))
+    assert [p["status"] for p in store.posts("talks")][::-1] == ["uploaded", "failed", "uploaded"]
+    later = datetime(2026, 11, 29, 14, 0, tzinfo=timezone.utc)         # 19:30 IST: clip 2 (19:00) is late
+    up = FakeUploader()
+    s = run_channel(cfg(days_ahead=0), store, tmp_path, now=later, log=lambda m: None,
+                    find=fake_finder(), run_pipeline=pipe, uploader=up)
+    assert s["uploaded"] == 1
+    assert "publishAt" not in up.bodies[0]["status"] and up.bodies[0]["status"]["privacyStatus"] == "public"
+
+
+def test_dry_run_uploads_nothing(tmp_path):
+    store, logs = Store(tmp_path / "a.db"), []
+    s = run_channel(cfg(), store, tmp_path, dry_run=True, now=NOW, log=logs.append,
+                    find=fake_finder(trend("v1")), run_pipeline=fake_pipeline(tmp_path), uploader=None)
+    assert s["uploaded"] == 0 and sum("dry run: would upload" in m for m in logs) == 3
+    assert store.scheduled("talks") == []
+
+
+def test_private_channel_does_not_schedule(tmp_path):
+    up = FakeUploader()
+    run_channel(cfg(privacy="private"), Store(tmp_path / "a.db"), tmp_path, now=NOW, log=lambda m: None,
+                find=fake_finder(trend("v1")), run_pipeline=fake_pipeline(tmp_path), uploader=up)
+    assert all(b["status"] == {"privacyStatus": "private", "selfDeclaredMadeForKids": False} for b in up.bodies)
+
+
+# --- titles and descriptions --------------------------------------------------------------------
+
+def test_clip_title_is_cleaned_and_capped():
+    assert publish.clip_title({"title": "Why <this> matters…"}, SOURCE) == "Why this matters"
+    assert publish.clip_title({"title": ""}, SOURCE) == "The Productivity Lie"
+    long = publish.clip_title({"title": "word " * 40}, SOURCE)
+    assert len(long) <= 100 and long.endswith("…")
+
+
+def test_description_credits_the_source_and_licence():
+    d = publish.clip_description({"text": "A " * 400}, SOURCE, ["Productivity Tips"])
+    assert 'Clip from "The Productivity Lie" by vlogbrothers' in d
+    assert SOURCE["url"] in d and "creativecommons.org/licenses/by/3.0" in d and "Changes:" in d
+    assert d.endswith("#shorts #ProductivityTips") and len(d) <= publish.DESCRIPTION_MAX
+
+
+def test_video_body_language_and_tags():
+    b = publish.video_body("T", "D", "public", None, "27", [f"t{i}" for i in range(20)], "hi")
+    assert b["status"] == {"privacyStatus": "public", "selfDeclaredMadeForKids": False}
+    assert b["snippet"]["defaultAudioLanguage"] == "hi" and len(b["snippet"]["tags"]) == 15
+
+
+def test_tokens_live_outside_the_repo(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIPRANK_HOME", str(tmp_path))
+    assert publish.token_path("talks") == tmp_path / "tokens" / "talks.json"
+    assert publish.signed_in_as("talks") is None
+    with pytest.raises(RuntimeError, match="cliprank channel login talks"):
+        publish.credentials("talks")
+
+
+def test_launchd_job_updates_ytdlp_then_runs(tmp_path):
+    import plistlib
+    from cliprank.schedule import build_plist
+    plist = plistlib.loads(build_plist(tmp_path, "07:30", "/opt/uv"))
+    cmd = plist["ProgramArguments"][2]
+    assert plist["StartCalendarInterval"] == {"Hour": 7, "Minute": 30}
+    assert cmd.index("--upgrade yt-dlp") < cmd.index("autopilot run")
+    assert plist["WorkingDirectory"] == str(tmp_path.resolve())
+    assert "yt-dlp" not in plistlib.loads(build_plist(tmp_path, "07:30", None))["ProgramArguments"][2]
+
+
+def test_upload_retries_server_errors_then_returns_the_id(tmp_path, monkeypatch):
+    import googleapiclient.discovery
+    from googleapiclient.errors import HttpError
+    from httplib2 import Response
+
+    calls = {"n": 0}
+
+    class Request:
+        def next_chunk(self):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise HttpError(Response({"status": 503}), b"backend error")
+            if calls["n"] == 2:
+                raise ConnectionResetError("network dropped")
+            return None, {"id": "newvideo123"}
+
+    class Videos:
+        def insert(self, part, body, media_body):
+            assert part == "snippet,status" and body["status"]["privacyStatus"] == "private"
+            return Request()
+
+    class YouTube:
+        def videos(self):
+            return Videos()
+
+    monkeypatch.setattr(googleapiclient.discovery, "build", lambda *a, **k: YouTube())
+    monkeypatch.setattr(publish.time, "sleep", lambda s: None)
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\0" * 1024)
+    body = publish.video_body("T", "D", "public", "2026-11-30T03:30:00+00:00", "22", [], None)
+    assert publish.upload(object(), clip, body) == "newvideo123" and calls["n"] == 3
+
+
+def test_upload_does_not_retry_a_rejected_request(tmp_path, monkeypatch):
+    import googleapiclient.discovery
+    from googleapiclient.errors import HttpError
+    from httplib2 import Response
+
+    class Request:
+        def next_chunk(self):
+            raise HttpError(Response({"status": 403}), b"quotaExceeded")
+
+    class YouTube:
+        def videos(self):
+            return type("V", (), {"insert": lambda self, **k: Request()})()
+
+    monkeypatch.setattr(googleapiclient.discovery, "build", lambda *a, **k: YouTube())
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(b"\0")
+    with pytest.raises(HttpError):
+        publish.upload(object(), clip, {})
