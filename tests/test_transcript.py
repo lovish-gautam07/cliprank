@@ -62,18 +62,46 @@ def test_model_choice_follows_language():
     assert model_for_language("hi") == "large-v3-turbo"
 
 
+def test_unpunctuated_stretch_is_not_peeled_into_single_words():
+    # 150 back-to-back words (60 s, every gap 0.0 s), as when Whisper drops punctuation.
+    words = [Word(i * 0.4, (i + 1) * 0.4, f"w{i}") for i in range(150)]
+    s = split_sentences(words, max_s=15)
+    lengths = [x.end - x.start for x in s]
+    assert all(3.0 <= d <= 15 for d in lengths)
+    assert len(s) < 10  # the old splitter returned 140+ pieces, most of them one word
+
+
 class FakeModel:
-    """Says 'hi' for the first slice it sees and 'en' for the rest."""
-    def __init__(self):
+    """Returns a fixed list of (language, probability) pairs for each slice it sees."""
+    def __init__(self, per_slice):
+        self.per_slice = per_slice
         self.calls = []
 
     def detect_language(self, audio):
+        probs = self.per_slice[len(self.calls)]
         self.calls.append(len(audio))
-        return ("hi", 0.6, []) if len(self.calls) == 1 else ("en", 0.9, [])
+        return probs[0][0], probs[0][1], probs
 
 
-def test_language_vote_uses_three_full_slices():
-    model = FakeModel()
+def detect(per_slice):
+    model = FakeModel(per_slice)
     lang, prob = detect_language(np.zeros(600 * SAMPLE_RATE, dtype=np.float32), model)
-    assert (lang, prob) == ("en", 0.9)
     assert model.calls == [30 * SAMPLE_RATE] * 3
+    return lang, round(prob, 3)
+
+
+def test_language_probabilities_are_averaged_over_three_slices():
+    hindi_intro = [("hi", 0.6), ("en", 0.3)]
+    english = [("en", 0.9), ("hi", 0.05)]
+    assert detect([hindi_intro, english, english]) == ("en", 0.7)
+
+
+def test_unsure_unsupported_language_falls_back_to_english_or_hindi():
+    # The real per-slice output for a British TEDx talk (nXcU8x_xK18) from Whisper small.
+    welsh = [[("cy", 0.764), ("en", 0.179)], [("cy", 0.526), ("en", 0.389)], [("cy", 0.461), ("en", 0.351)]]
+    assert detect(welsh)[0] == "en"
+
+
+def test_confident_other_language_is_kept():
+    spanish = [("es", 0.97), ("pt", 0.02)]
+    assert detect([spanish] * 3) == ("es", 0.97)

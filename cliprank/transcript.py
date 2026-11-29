@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -27,6 +26,9 @@ SENTENCE_END = (".", "?", "!", "।", "॥", "…")
 PAUSE_SPLIT_S = 1.5       # a silence this long ends a sentence even without punctuation
 MAX_SENTENCE_S = 15.0     # longer sentences are split at their longest pause
 COMMA_BONUS_S = 0.3       # prefer splitting after a comma when pauses are similar
+MIN_PIECE_S = 3.0         # a split never leaves a piece shorter than this (when it can avoid it)
+SUPPORTED_LANGUAGES = ("en", "hi")   # the languages the feature word lists cover
+CONFIDENT_PROB = 0.8      # mean probability needed to pick a language outside that list
 
 
 @dataclass
@@ -81,17 +83,25 @@ def model_for_language(language: str) -> str:
 
 
 def detect_language(samples: np.ndarray, model) -> tuple[str, float]:
-    """Vote over three 30-second slices (25%, 50%, 75% in) so an intro jingle cannot decide it."""
+    """Average Whisper's language probabilities over three 30-second slices (25%, 50%, 75% in),
+    so an intro jingle cannot decide it.
+
+    A language outside SUPPORTED_LANGUAGES is used only when Whisper is confident about it
+    (mean probability >= CONFIDENT_PROB); otherwise the best supported language wins. Whisper
+    small hears some British English as Welsh, which is how one eval talk became "cy".
+    """
     n = len(samples)
     win = 30 * SAMPLE_RATE
-    votes, probs = Counter(), {}
+    totals: dict[str, float] = {}
     for frac in (0.25, 0.5, 0.75):
         start = max(0, min(int(n * frac), n - win))
-        lang, prob, _ = model.detect_language(samples[start:start + win])
-        votes[lang] += 1
-        probs.setdefault(lang, []).append(prob)
-    lang = votes.most_common(1)[0][0]
-    return lang, float(np.mean(probs[lang]))
+        lang, prob, all_probs = model.detect_language(samples[start:start + win])
+        for code, p in all_probs or [(lang, prob)]:
+            totals[code] = totals.get(code, 0.0) + p / 3
+    best = max(totals, key=totals.get)
+    if best not in SUPPORTED_LANGUAGES and totals[best] < CONFIDENT_PROB:
+        best = max(SUPPORTED_LANGUAGES, key=lambda code: totals.get(code, 0.0))
+    return best, float(totals.get(best, 0.0))
 
 
 def transcribe(samples: np.ndarray, cache_dir: Path | None = None, model_name: str | None = None,
@@ -132,12 +142,23 @@ def transcribe(samples: np.ndarray, cache_dir: Path | None = None, model_name: s
 
 
 def _split_long(words: list[Word], max_s: float) -> list[list[Word]]:
-    """Split a run of words at its longest pause until every piece is at most max_s long."""
+    """Split a run of words at its longest pause until every piece is at most max_s long.
+
+    Only cuts that leave at least MIN_PIECE_S on both sides count, and pauses are compared at
+    0.1 s resolution with ties going to the cut nearest the middle. Without that, a stretch
+    where Whisper dropped punctuation (every gap 0.0 s) was peeled into one-word "sentences".
+    """
     if len(words) < 2 or words[-1].end - words[0].start <= max_s:
         return [words]
-    gaps = [words[i + 1].start - words[i].end + (COMMA_BONUS_S if words[i].text.endswith(",") else 0.0)
-            for i in range(len(words) - 1)]
-    cut = int(np.argmax(gaps)) + 1
+    first, last = words[0].start, words[-1].end
+    middle = (first + last) / 2
+
+    def key(i: int) -> tuple[bool, float, float]:
+        gap = words[i + 1].start - words[i].end + (COMMA_BONUS_S if words[i].text.endswith(",") else 0.0)
+        fits = words[i].end - first >= MIN_PIECE_S and last - words[i + 1].start >= MIN_PIECE_S
+        return fits, round(gap, 1), -abs(words[i].end - middle)
+
+    cut = max(range(len(words) - 1), key=key) + 1
     return _split_long(words[:cut], max_s) + _split_long(words[cut:], max_s)
 
 
