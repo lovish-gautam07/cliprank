@@ -65,6 +65,10 @@ def _download(video_id: str, root: Path) -> dict:
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(video_id, download=True)
+        if not info.get("channel") or not info.get("license"):
+            # Some download responses leave these out (seen once); ask again without downloading.
+            again = ydl.extract_info(video_id, download=False, process=False)
+            info = {**info, **{k: again.get(k) for k in ("channel", "license") if again.get(k)}}
     return {
         "id": info["id"],
         "channel": info.get("channel"),
@@ -244,7 +248,7 @@ def run_eval(root: Path = EVAL_ROOT, seed: int = 0) -> dict:
             continue
         per_video[vid] = evaluate_video(table, meta[vid]["buckets"], meta[vid]["duration_s"], rng)
     vids = list(per_video)
-    channels = np.array([meta[v]["channel"] for v in vids])
+    channels = np.array([meta[v].get("channel") or "unknown" for v in vids])
     methods = list(next(iter(per_video.values())))
     summary = {}
     for m in methods:
