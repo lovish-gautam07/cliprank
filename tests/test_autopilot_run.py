@@ -250,3 +250,22 @@ def test_upload_does_not_retry_a_rejected_request(tmp_path, monkeypatch):
     clip.write_bytes(b"\0")
     with pytest.raises(HttpError):
         publish.upload(object(), clip, {})
+
+
+@pytest.mark.parametrize("content, msg", [
+    ("not json", "not valid JSON"),
+    ('{"web": {"client_id": "x"}}', "Desktop app"),
+    ('{"installed": {"client_id": "x"}}', "with a secret"),
+])
+def test_wrong_client_file_is_explained(tmp_path, content, msg):
+    f = tmp_path / "client_secret.json"
+    f.write_text(content)
+    with pytest.raises(RuntimeError, match=msg):
+        publish.check_client_secret(f)
+
+
+def test_right_client_file_is_locked_down(tmp_path):
+    f = tmp_path / "client_secret.json"
+    f.write_text('{"installed": {"client_id": "x", "client_secret": "y"}}')
+    publish.check_client_secret(f)
+    assert oct(f.stat().st_mode & 0o777) == "0o600"

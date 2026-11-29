@@ -144,7 +144,7 @@ Transcription speed on the 25 eval videos, as minutes of audio per minute of CPU
 .venv/bin/python -m pytest -q
 ```
 
-125 tests. They cover:
+129 tests. They cover:
 
 - **Inputs:** link parsing and look-alike hosts; sentence splitting, including Hindi and unpunctuated stretches; language detection; candidate bounds and the no-overlap pick.
 - **Scoring:** the features and the scorers.

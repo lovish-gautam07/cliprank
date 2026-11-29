@@ -60,6 +60,12 @@ def _channel(args) -> int:
         me = publish.login(cfg.name)
         print(f"'{cfg.name}' now posts to: {me['youtube_title']} ({me['youtube_channel_id']})")
         return 0
+    secret = publish.client_secret_path()
+    try:
+        publish.check_client_secret(secret) if secret.exists() else None
+        print(f"Google client file: {'OK' if secret.exists() else 'missing'} ({secret})")
+    except RuntimeError as e:
+        print(f"Google client file: problem: {e}")
     for name in channels:
         me = publish.signed_in_as(name)
         print(f"{name:20} " + (f"posts to {me['youtube_title']} ({me['youtube_channel_id']})" if me

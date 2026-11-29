@@ -87,11 +87,26 @@ def login(channel: str) -> dict:
     if not secret.exists():
         raise RuntimeError(f"{secret} not found. Create an OAuth client (Desktop app) in Google Cloud, "
                            f"download its JSON and save it there. See AUTOPILOT.md.")
+    check_client_secret(secret)
     flow = InstalledAppFlow.from_client_secrets_file(str(secret), SCOPES)
     creds = flow.run_local_server(port=0, prompt="consent", access_type="offline", open_browser=True)
     me = whoami(creds)
     _save_token(channel, creds, me)
     return me
+
+
+def check_client_secret(path: Path) -> None:
+    """Catch the usual setup mistakes with a message that says how to fix them."""
+    try:
+        data = json.loads(path.read_text())
+    except ValueError:
+        raise RuntimeError(f"{path} is not valid JSON: download the client file again") from None
+    if "web" in data:
+        raise RuntimeError("this is a 'Web application' OAuth client; ClipRank needs a 'Desktop app' "
+                           "client. Create one in Google Auth Platform > Clients and download its JSON.")
+    if "installed" not in data or not data["installed"].get("client_secret"):
+        raise RuntimeError(f"{path} is not a Desktop app OAuth client file with a secret")
+    os.chmod(path, 0o600)
 
 
 def whoami(creds) -> dict:
