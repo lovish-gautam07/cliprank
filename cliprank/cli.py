@@ -28,12 +28,13 @@ def main(argv: list[str] | None = None) -> int:
 
     from cliprank.candidates import MAX_CLIP_S, MIN_CLIP_S
     from cliprank.pipeline import SCORERS
-    from cliprank.render import LAYOUTS
+    from cliprank.render import LAYOUTS, STYLES
 
     p = sub.add_parser("run", help="find and cut the best clips from a YouTube link or a video file")
     p.add_argument("source", help="YouTube link or id, or a path to a local video file")
     p.add_argument("--top", type=int, default=5, help="how many clips (default 5)")
     p.add_argument("--layout", choices=LAYOUTS, default="blur")
+    p.add_argument("--style", choices=STYLES, default="none", help="cartoon = redraw clips as a cartoon")
     p.add_argument("--scorer", choices=SCORERS, default="auto",
                    help="auto = replay heatmap when the video has one, else the rule scorer")
     p.add_argument("--min", dest="min_s", type=float, default=MIN_CLIP_S, help="shortest clip, seconds")
@@ -47,6 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("render", help="re-render clips after editing titles or times in clips.json")
     r.add_argument("clips_json", type=Path)
     r.add_argument("--layout", choices=LAYOUTS)
+    r.add_argument("--style", choices=STYLES)
 
     ep = sub.add_parser("eval-prepare", help="download and transcribe the evaluation videos")
     ep.add_argument("--file", type=Path, default=Path("data/eval/videos.txt"))
@@ -90,7 +92,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "run":
         from cliprank.pipeline import Settings, run, summary
-        settings = Settings(top=args.top, layout=args.layout, scorer=args.scorer, min_s=args.min_s,
+        settings = Settings(top=args.top, layout=args.layout, style=args.style, scorer=args.scorer, min_s=args.min_s,
                             max_s=args.max_s, skip_intro=not args.keep_intro, model=args.model,
                             language=args.language, max_height=args.max_height)
         try:
@@ -102,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"clips in {args.out / result['source']['id'] / 'clips'}")
     elif args.cmd == "render":
         from cliprank.pipeline import rerender, summary
-        print(summary(rerender(args.clips_json, args.layout, _progress_printer())))
+        print(summary(rerender(args.clips_json, args.layout, _progress_printer(), args.style)))
     elif args.cmd == "eval-prepare":
         from cliprank.evaluate import prepare, read_video_list
         prepare(read_video_list(args.file))

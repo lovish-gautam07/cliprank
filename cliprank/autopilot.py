@@ -79,7 +79,8 @@ def run_channel(cfg: ChannelConfig, store: Store, runs_root: Path, dry_run: bool
             log(f"[{cfg.name}] clipping {trend.id} {trend.title[:60]!r} ({trend.score:.0f} views/day)")
             try:
                 result = run_pipeline(trend.url, runs_root,
-                                      pipeline.Settings(top=needed, layout=cfg.layout, language=cfg.language))
+                                      pipeline.Settings(top=needed, layout=cfg.layout, language=cfg.language,
+                                                        style=cfg.style))
             except Exception as e:
                 store.mark_source(cfg.name, trend.id, "failed", str(e), trend.title)
                 log(f"[{cfg.name}] failed on {trend.id}: {e}")
@@ -90,7 +91,7 @@ def run_channel(cfg: ChannelConfig, store: Store, runs_root: Path, dry_run: bool
             for clip, slot in zip(result["clips"], free):
                 store.add_post(cfg.name, trend.id, clip["rank"], str(run_dir / clip["file"]),
                                publish.clip_title(clip, result["source"]),
-                               publish.clip_description(clip, result["source"], cfg.tags), slot)
+                               publish.clip_description(clip, result["source"], cfg.tags, cfg.style), slot)
                 summary["queued"] += 1
             free = free[len(result["clips"]):]
             needed = len(free)

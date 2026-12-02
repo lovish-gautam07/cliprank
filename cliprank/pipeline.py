@@ -27,6 +27,7 @@ SCORERS = ("auto", "rules", "heatmap")
 class Settings:
     top: int = 5
     layout: str = "blur"
+    style: str = "none"          # "cartoon": ffmpeg cartoon filter (render.CARTOON)
     scorer: str = "auto"
     min_s: float = MIN_CLIP_S
     max_s: float = MAX_CLIP_S
@@ -124,24 +125,28 @@ def render_all(run_dir: Path, result: dict, transcript: Transcript, progress: Pr
     timings = {} if timings is None else timings
     t0 = time.perf_counter()
     layout = result["settings"]["layout"]
+    style = result["settings"].get("style", "none")   # clips.json from before styles existed
     font = font_for(transcript.language)
     clips = result["clips"]
     for n, clip in enumerate(clips):
         progress("render", n / len(clips))
         render_clip(result["source"]["video_path"], run_dir / clip["file"], clip["start"], clip["end"],
-                    transcript.words, clip["title"], transcript.language, layout, font)
+                    transcript.words, clip["title"], transcript.language, layout, font, style)
     progress("render", 1.0)
     timings["render"] = time.perf_counter() - t0
     result["timings_s"] = {**result.get("timings_s", {}), **{k: round(v, 1) for k, v in timings.items()}}
     (run_dir / "clips.json").write_text(json.dumps(result, indent=1, ensure_ascii=False))
 
 
-def rerender(clips_json: Path, layout: str | None = None, progress: ProgressFn | None = None) -> dict:
+def rerender(clips_json: Path, layout: str | None = None, progress: ProgressFn | None = None,
+             style: str | None = None) -> dict:
     """Re-render after hand-editing titles, start or end times in clips.json."""
     run_dir = clips_json.parent
     result = json.loads(clips_json.read_text())
     if layout:
         result["settings"]["layout"] = layout
+    if style:
+        result["settings"]["style"] = style
     transcript = Transcript.from_json((run_dir / f"transcript.{result['model']}.json").read_text())
     for clip in result["clips"]:
         clip["duration"] = round(clip["end"] - clip["start"], 2)

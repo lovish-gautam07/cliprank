@@ -112,6 +112,7 @@ The Whisper models (about 0.5 GB for small, 1.6 GB for large-v3-turbo) download 
 ```bash
 cliprank run LINK_OR_FILE                 # 5 clips into runs/<id>/clips/, plus clips.json
 cliprank run LINK --top 3 --layout crop   # centre crop instead of blur
+cliprank run LINK --style cartoon         # redraw the clips as a cartoon (ffmpeg filters, no AI model)
 cliprank run LINK --scorer rules          # ignore the heatmap even if there is one
 cliprank run video.mp4 --min 15 --max 45  # local file, shorter clips
 cliprank render runs/<id>/clips.json      # re-render after editing titles or times in clips.json
@@ -148,7 +149,7 @@ Transcription speed on the 25 eval videos, as minutes of audio per minute of CPU
 
 - **Inputs:** link parsing and look-alike hosts; sentence splitting, including Hindi and unpunctuated stretches; language detection; candidate bounds and the no-overlap pick.
 - **Scoring:** the features and the scorers.
-- **Rendering:** caption timing and ASS escaping, plus real ffmpeg renders of a generated test video in both layouts.
+- **Rendering:** caption timing and ASS escaping, plus real ffmpeg renders of a generated test video in both layouts, with and without the cartoon style.
 - **Pipeline, eval and web:** the pipeline end to end with a stubbed transcript, the evaluation metrics on hand-made heatmaps, and the web API with a fake runner.
 - **Autopilot:** the channel config, the rights check, trend ranking, the SQLite memory, slot scheduling across time zones, retries, dry runs, upload request bodies, upload retries and the launchd job.
 

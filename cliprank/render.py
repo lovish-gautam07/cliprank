@@ -147,17 +147,42 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return head + "\n".join(lines) + "\n"
 
 
-def filter_graph(layout: str, ass_name: str, dur: float) -> str:
+STYLES = ("none", "cartoon")
+
+# A cartoon look from ffmpeg filters alone. The well-known cartoon AI models (AnimeGAN v2/v3,
+# White-box Cartoonization) are free for non-commercial use only, so they are not used here.
+# Flat colour: denoise, two bilateral passes and a median, then brightness cut into 6 bands
+# (posterizing luma only keeps colours from shifting) and stronger saturation.
+# Ink lines: edge detection on a smoothed grey copy, thickened twice, multiplied over the colour.
+# tmedian takes the median of 3 frames on both layers, so bands and lines flicker less.
+CARTOON = ("hqdn3d=4:3:6:4,format=yuv444p,split[ca][cb];"
+           "[ca]bilateral=sigmaS=12:sigmaR=0.25,bilateral=sigmaS=12:sigmaR=0.25,median=radius=2,"
+           "tmedian=radius=1,lutyuv=y='trunc(val/40)*40+20',eq=saturation=1.6:contrast=1.15,"
+           "format=gbrp[cflat];"
+           "[cb]format=gray,smartblur=3:-0.8,tmedian=radius=1,edgedetect=low=0.15:high=0.35,negate,"
+           "erosion,erosion,format=gbrp[cink];"
+           "[cflat][cink]blend=all_mode=multiply,format=yuv420p")
+
+
+def filter_graph(layout: str, ass_name: str, dur: float, style: str = "none") -> str:
     if layout not in LAYOUTS:
         raise ValueError(f"layout must be one of {LAYOUTS}")
+    if style not in STYLES:
+        raise ValueError(f"style must be one of {STYLES}")
+    src, pre = "[0:v]", ""
+    if style == "cartoon":
+        # In the blur layout the frame is shown W wide, so cartoonize at that size: 3x fewer
+        # pixels than 1080p and the same look on screen (23 s clip: 37 s instead of 110 s, M5).
+        size = f"scale={W}:-2," if layout == "blur" else ""
+        pre, src = f"[0:v]{size}{CARTOON}[toon];", "[toon]"
     if layout == "blur":
-        video = (f"[0:v]split[bg][fg];"
+        video = (f"{pre}{src}split[bg][fg];"
                  f"[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
                  f"boxblur=30:3,eq=brightness=-0.25[bgb];"
                  f"[fg]scale={W}:{H}:force_original_aspect_ratio=decrease[fgs];"
                  f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2-40,fps=30,subtitles=filename={ass_name}[vo]")
     else:
-        video = (f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+        video = (f"{pre}{src}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
                  f"fps=30,subtitles=filename={ass_name}[vo]")
     fade_out = max(dur - 0.15, 0.0)
     audio = (f"[0:a]afade=t=in:d=0.05,afade=t=out:st={fade_out:.3f}:d=0.15,"
@@ -166,11 +191,11 @@ def filter_graph(layout: str, ass_name: str, dur: float) -> str:
 
 
 def ffmpeg_command(src: str, out_name: str, start: float, end: float, ass_name: str,
-                   layout: str = "blur") -> list[str]:
+                   layout: str = "blur", style: str = "none") -> list[str]:
     dur = end - start
     return ["ffmpeg", "-y", "-nostdin", "-v", "error",
             "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", src,
-            "-filter_complex", filter_graph(layout, ass_name, dur),
+            "-filter_complex", filter_graph(layout, ass_name, dur, style),
             "-map", "[vo]", "-map", "[ao]",
             "-c:v", "libx264", "-crf", "21", "-preset", "medium", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
@@ -178,7 +203,8 @@ def ffmpeg_command(src: str, out_name: str, start: float, end: float, ass_name: 
 
 
 def render_clip(src: str | Path, out_path: Path, start: float, end: float, words: Sequence[Word],
-                title: str, language: str, layout: str = "blur", font: str | None = None) -> Path:
+                title: str, language: str, layout: str = "blur", font: str | None = None,
+                style: str = "none") -> Path:
     """Write out_path (.mp4) and its .ass captions next to it."""
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -187,7 +213,7 @@ def render_clip(src: str | Path, out_path: Path, start: float, end: float, words
                         encoding="utf-8")
     # Run inside the output folder so the subtitles filter gets a plain file name
     # (full paths would need filtergraph escaping for ':' and '\\').
-    cmd = ffmpeg_command(str(Path(src).resolve()), out_path.name, start, end, ass_path.name, layout)
+    cmd = ffmpeg_command(str(Path(src).resolve()), out_path.name, start, end, ass_path.name, layout, style)
     subprocess.run(cmd, check=True, cwd=out_path.parent, capture_output=True)
     return out_path
 

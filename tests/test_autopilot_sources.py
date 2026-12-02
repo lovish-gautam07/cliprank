@@ -39,6 +39,7 @@ def test_channels_file_loads_and_sorts_times(tmp_path):
     ('sources = ["somebody"]\npost_times = ["09:00"]', "not a UC"),
     (f'sources = ["{CID}"]\npost_times = ["9am"]', "HH:MM"),
     (f'sources = ["{CID}"]\npost_times = ["09:00"]\nprivacy = "everyone"', "privacy"),
+    (f'sources = ["{CID}"]\npost_times = ["09:00"]\nstyle = "anime"', "style"),
     (f'sources = ["{CID}"]\npost_times = ["09:00"]\npost_tims = 3', "unknown setting"),
     ('sources = ["UCsT0YIqwnpJCM-mx7-gSA4Q"]\npost_times = ["09:00"]', "blocked"),
 ])

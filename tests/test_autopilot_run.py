@@ -187,6 +187,14 @@ def test_clip_title_puts_the_hook_first_then_the_topic():
     assert publish.clip_title({"title": hook}, TRAIN) == hook.strip()
 
 
+def test_description_says_when_a_clip_was_redrawn_as_a_cartoon():
+    plain = publish.clip_description({"text": "hi"}, SOURCE)
+    toon = publish.clip_description({"text": "hi"}, SOURCE, style="cartoon")
+    assert "cartoon" not in plain
+    assert "Changes: cut to a short clip, reframed to 9:16, redrawn in a cartoon style with video filters, " \
+           "captions and a title added." in toon
+
+
 def test_description_credits_the_source_and_licence():
     d = publish.clip_description({"text": "A " * 400}, SOURCE, ["Productivity Tips"])
     assert 'Clip from "The Productivity Lie" by vlogbrothers' in d

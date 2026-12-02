@@ -11,7 +11,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from cliprank.render import LAYOUTS
+from cliprank.render import LAYOUTS, STYLES
 
 _TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 _NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
@@ -29,6 +29,7 @@ class ChannelConfig:
     min_minutes: float = 5.0
     max_minutes: float = 180.0
     layout: str = "blur"
+    style: str = "none"                      # "cartoon": redraw clips with the cartoon filter
     require_heatmap: bool = True             # the eval: without one, the rule scorer is no better than random
     privacy: str = "public"                  # "private" while testing
     days_ahead: int = 2                      # never schedule further ahead than this
@@ -56,6 +57,8 @@ def _validate(cfg: ChannelConfig) -> ChannelConfig:
         raise ValueError(f"channel {cfg.name}: post_times must be a list of \"HH:MM\" times")
     if cfg.layout not in LAYOUTS:
         raise ValueError(f"channel {cfg.name}: layout must be one of {', '.join(LAYOUTS)}")
+    if cfg.style not in STYLES:
+        raise ValueError(f"channel {cfg.name}: style must be one of {', '.join(STYLES)}")
     if cfg.privacy not in PRIVACY:
         raise ValueError(f"channel {cfg.name}: privacy must be one of {', '.join(PRIVACY)}")
     cfg.post_times = sorted(set(cfg.post_times))

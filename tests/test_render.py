@@ -3,7 +3,7 @@ import subprocess
 
 import pytest
 
-from cliprank.render import (ass_escape, ass_time, build_ass, caption_chunks, ffmpeg_command,
+from cliprank.render import (ass_escape, ass_time, build_ass, caption_chunks, ffmpeg_command, filter_graph,
                              fit_title, make_title, padded_bounds, render_clip)
 from cliprank.transcript import Sentence, Word
 
@@ -105,10 +105,20 @@ def test_ffmpeg_command_seeks_and_strips_metadata():
         ffmpeg_command("/v/src.mp4", "x.mp4", 0, 1, "x.ass", "zoom")
 
 
-@pytest.mark.parametrize("layout", ["blur", "crop"])
-def test_render_makes_a_vertical_clip(tiny_video, tmp_path, layout):
+def test_cartoon_style_runs_before_the_layout():
+    g = filter_graph("blur", "c.ass", 10.0, "cartoon")
+    assert g.startswith("[0:v]scale=1080:-2,hqdn3d") and "[toon]split[bg][fg]" in g and "edgedetect" in g
+    assert "[toon]" not in filter_graph("blur", "c.ass", 10.0)
+    with pytest.raises(ValueError):
+        filter_graph("blur", "c.ass", 10.0, "anime")
+
+
+@pytest.mark.parametrize("layout, style", [("blur", "none"), ("crop", "none"), ("blur", "cartoon"),
+                                           ("crop", "cartoon")])
+def test_render_makes_a_vertical_clip(tiny_video, tmp_path, layout, style):
     out = render_clip(tiny_video, tmp_path / "out" / "clip_01.mp4", 1.0, 3.0,
-                      words("testing one two three", start=1.0, step=0.4), "Test title", "en", layout)
+                      words("testing one two three", start=1.0, step=0.4), "Test title", "en", layout,
+                      style=style)
     probe = json.loads(subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height:format=duration",
          "-of", "json", str(out)], capture_output=True, text=True, check=True).stdout)

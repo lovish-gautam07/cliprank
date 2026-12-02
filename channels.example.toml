@@ -21,6 +21,7 @@ privacy = "private"
 # min_minutes = 5
 # max_minutes = 180
 # layout = "blur"            # or "crop"
+# style = "none"             # or "cartoon": flat colour and ink lines, ffmpeg filters only (about 54 s per 23 s clip on an M5)
 # require_heatmap = true     # only clip videos with YouTube's "Most replayed" graph
 # days_ahead = 2             # never schedule more than 2 days ahead
 # category_id = "22"         # 22 People & Blogs, 27 Education, 24 Entertainment
