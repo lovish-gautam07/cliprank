@@ -54,3 +54,8 @@
 - **Clean timing run** (Apple M5, CPU only, nothing else running): 1PV7Hy_8fhA, 15.2 min, 5 clips in 163 s wall clock: download 18.5 s (43 MB AV1), transcription 99.8 s, rank under 0.1 s, render 44.6 s for 128.5 s of clips. Rendering was much faster than the day's first measurement (14.7 s for one 20 s clip), which ran next to the eval downloads.
 - **Autopilot dry run, live:** one channel with source @vlogbrothers and 3 posting times took 271 s. It picked eOBvy1pLYNc (58k views/day, heatmap, CC BY), cut 3 clips and scheduled them for 19:00 today and 09:00 and 13:00 tomorrow (13:00 today was within the 45-min lead). Nothing was uploaded: no Google project yet.
 - **Limit seen in that dry run:** the source video contains video-game footage. CC BY covers only what the uploader owns, so embedded third-party material can still be claimed. AUTOPILOT.md says to stay private for the first week and watch for claims.
+
+## Day 4 (1 Dec 2026)
+
+- **YouTube rate limit:** three `trends --discover` searches run in parallel (15 niches planned for 7 clip channels) got "Sign in to confirm you're not a bot" on every video lookup, and then HTTP 429. Updating yt-dlp from 2026.10.26 to 2026.11.23 did not help: the block is on the IP. Run discovery one query at a time; the autopilot already runs channels one after another with 2–5 s pauses.
+- **Quota for several channels:** the current YouTube quota guide gives each Cloud project 100 `videos.insert` calls a day, so one project covers 7 channels at 3 clips a day (21 uploads). The developer policies forbid spreading one app over several projects to get more quota.
