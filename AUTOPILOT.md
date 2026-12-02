@@ -6,7 +6,8 @@ Once a day, for each clip channel in `channels.toml`, ClipRank:
 2. keeps only videos that pass the **rights check** (below) and have a "Most replayed" heatmap;
 3. cuts as many clips as there are free posting times, using the heatmap to pick the moments;
 4. uploads each clip as a private video with a publish time, so YouTube makes it public at that time, with a description that credits the source and the CC BY licence;
-5. remembers everything in `runs/autopilot.db`, so no video is clipped twice for a channel and failed uploads are retried on the next run (3 attempts).
+5. remembers everything in `runs/autopilot.db`, including which stretch of its source each clip used, so no moment is posted twice and failed uploads are retried on the next run (3 attempts);
+6. when no new video is left, takes more clips from long videos it already used, least recently used first. A source gives at most one clip per `minutes_per_clip` (6 by default) and at least a day's worth, so a 2-hour talk can fill four days while a 15-minute video is used once. Download and transcript are cached, so a reuse costs only ranking and rendering.
 
 Because YouTube does the publishing, the Mac only has to be awake for the daily run, not at each posting time. Nothing here uses a paid service; it runs on your Mac with free tools and the free YouTube Data API.
 

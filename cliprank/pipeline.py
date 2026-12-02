@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from cliprank.audio import load_audio
-from cliprank.candidates import (MAX_CLIP_S, MIN_CLIP_S, drop_promo, intro_cutoff, make_candidates,
+from cliprank.candidates import (MAX_CLIP_S, MIN_CLIP_S, drop_promo, drop_used, intro_cutoff, make_candidates,
                                  pick_top)
 from cliprank.features import candidate_features, rms_db_frames
 from cliprank.fetch import ProgressFn, Source, fetch
@@ -35,6 +35,12 @@ class Settings:
     model: str | None = None
     language: str | None = None
     max_height: int = 1080
+    exclude: list = field(default_factory=list)   # [start, end] stretches already posted: never reuse them
+    clip_prefix: str = "clip"                       # clip file names: clips/<prefix>_01.mp4
+
+
+class NothingLeft(RuntimeError):
+    """Every good stretch of this video is already in an earlier clip."""
 
 
 def _noop(stage: str, frac: float | None) -> None:
@@ -79,6 +85,12 @@ def run(source_arg: str, runs_root: Path = Path("runs"), settings: Settings | No
         skip = 0.0  # a short video may have nothing after the intro cut-off
         cands = make_candidates(sentences, s.min_s, s.max_s)
     cands = drop_promo(cands, sentences)
+    if s.exclude:
+        # Leave out anything touching a stretch already posted (1 s margin), so reusing a long
+        # video never repeats a moment.
+        cands = drop_used(cands, s.exclude)
+        if not cands:
+            raise NothingLeft("no unused stretch of speech left in this video")
     if not cands:
         raise RuntimeError(f"no {s.min_s:g}-{s.max_s:g} s stretch of speech found in this video")
     feats = candidate_features(cands, sentences, rms_db_frames(samples))
@@ -93,7 +105,7 @@ def run(source_arg: str, runs_root: Path = Path("runs"), settings: Settings | No
         start, end = padded_bounds(transcript.words, c.start, c.end, source.duration_s)
         clips.append({
             "rank": rank,
-            "file": f"clips/clip_{rank:02d}.mp4",
+            "file": f"clips/{s.clip_prefix}_{rank:02d}.mp4",
             "start": round(start, 2),
             "end": round(end, 2),
             "duration": round(end - start, 2),

@@ -310,3 +310,70 @@ def test_a_channel_not_signed_in_yet_is_skipped_not_failed(tmp_path, monkeypatch
                      config=tmp_path / "channels.toml", out=tmp_path / "runs")
     assert autopilot_cli.dispatch(args) == 0 and not called
     assert "[later] skipped: not signed in yet" in (tmp_path / "runs" / "autopilot.log").read_text()
+
+
+# --- reusing long videos ------------------------------------------------------------------------
+
+def long_video_pipeline(tmp_path, duration_s):
+    """A source of duration_s seconds with a 30 s candidate every 60 s; honours exclude like the real one."""
+    from cliprank import pipeline
+    calls = []
+
+    def run(url, runs_root, settings):
+        vid = url.rsplit("=", 1)[1]
+        calls.append((vid, settings.top, list(settings.exclude), settings.clip_prefix))
+        starts = [s for s in range(0, int(duration_s) - 30, 60)
+                  if not any(s < e + 1 and s + 30 > b - 1 for b, e in settings.exclude)]
+        if not starts:
+            raise pipeline.NothingLeft("no unused stretch of speech left in this video")
+        clips = [{"rank": r, "file": f"clips/{settings.clip_prefix}_{r:02d}.mp4", "title": f"Moment at {s}",
+                  "text": "Some words.", "start": float(s), "end": float(s + 30)}
+                 for r, s in enumerate(starts[:settings.top], start=1)]
+        source = {**SOURCE, "id": vid, "video_path": str(tmp_path / vid / "source.mp4"), "duration_s": duration_s}
+        return {"source": source, "clips": clips}
+    run.calls = calls
+    return run
+
+
+def test_a_long_video_gives_more_clips_the_next_day_without_repeats(tmp_path):
+    store, pipe = Store(tmp_path / "a.db"), long_video_pipeline(tmp_path, 3600)   # 1 h: cap 10
+    day1 = run_channel(cfg(), store, tmp_path, now=NOW, log=lambda m: None,
+                       find=fake_finder(trend("v1")), run_pipeline=pipe, uploader=FakeUploader())
+    logs = []
+    day2 = run_channel(cfg(), store, tmp_path, now=NOW.replace(day=30), log=logs.append,
+                       find=fake_finder(trend("v1")), run_pipeline=pipe, uploader=FakeUploader())
+    assert day1["queued"] == 3 and day2["queued"] == 3
+    used = store.used_clips("talks", "v1")
+    assert used["count"] == 6 and used["max_rank"] == 6 and not used["unknown"]
+    spans = sorted(used["intervals"])
+    assert all(a[1] <= b[0] for a, b in zip(spans, spans[1:]))            # no moment posted twice
+    assert pipe.calls[1][2] and pipe.calls[0][3] != pipe.calls[1][3]      # 2nd run excluded day 1, new file names
+    assert any("reusing v1" in m for m in logs)
+
+
+def test_a_short_video_is_used_up_after_one_day(tmp_path):
+    store, pipe = Store(tmp_path / "a.db"), long_video_pipeline(tmp_path, 900)    # 15 min: cap 3
+    run_channel(cfg(), store, tmp_path, now=NOW, log=lambda m: None,
+                find=fake_finder(trend("v1")), run_pipeline=pipe, uploader=FakeUploader())
+    day2 = run_channel(cfg(), store, tmp_path, now=NOW.replace(day=30), log=lambda m: None,
+                       find=fake_finder(trend("v1")), run_pipeline=pipe, uploader=FakeUploader())
+    assert day2["queued"] == 0 and len(pipe.calls) == 1
+    assert store.reusable("talks") == []                                   # marked exhausted
+
+
+def test_clip_cap_scales_with_length():
+    c = cfg()   # 3 posts a day, one clip per 6 min
+    assert autopilot.clip_cap(None, c) == 3 and autopilot.clip_cap(900, c) == 3
+    assert autopilot.clip_cap(7200, c) == 20
+
+
+def test_old_posts_get_their_clip_times_from_clips_json(tmp_path):
+    import json
+    run_dir = tmp_path / "runs" / "v9"
+    (run_dir / "clips").mkdir(parents=True)
+    (run_dir / "clips.json").write_text(json.dumps({"clips": [{"file": "clips/clip_01.mp4", "start": 12.5, "end": 40.0}]}))
+    db = tmp_path / "a.db"
+    Store(db).add_post("talks", "v9", 1, str(run_dir / "clips" / "clip_01.mp4"), "t", "d",
+                       "2026-12-01T10:00:00+00:00")                   # stored without clip times
+    assert Store(db).used_clips("talks", "v9") == {"count": 1, "max_rank": 1, "intervals": [(12.5, 40.0)],
+                                                   "unknown": False}   # reopening fills them in

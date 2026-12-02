@@ -60,6 +60,12 @@ def drop_promo(candidates: Sequence[Candidate], sentences: Sequence[Sentence]) -
     return [c for c in candidates if not any(i in promo for i in range(c.first, c.last + 1))]
 
 
+def drop_used(candidates: Sequence[Candidate], used: Sequence[Sequence[float]],
+              margin: float = 1.0) -> list[Candidate]:
+    """Leave out candidates that touch a stretch already posted (start, end in seconds)."""
+    return [c for c in candidates if not any(c.start < e + margin and c.end > b - margin for b, e in used)]
+
+
 def make_candidates(sentences: Sequence[Sentence], min_s: float = MIN_CLIP_S,
                     max_s: float = MAX_CLIP_S, skip_before: float = 0.0) -> list[Candidate]:
     """Every run of consecutive sentences lasting min_s to max_s that starts after skip_before."""

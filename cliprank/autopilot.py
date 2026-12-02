@@ -67,6 +67,28 @@ def run_channel(cfg: ChannelConfig, store: Store, runs_root: Path, dry_run: bool
         log(f"[{cfg.name}] queue already full for the next {cfg.days_ahead} days")
     needed = len(free)
 
+    stamp = now.strftime("%Y%m%d%H%M")
+
+    def settings(top: int, exclude: list) -> pipeline.Settings:
+        # Clip files are named per channel and run, so a later run on the same source video
+        # never overwrites a clip that is still waiting to be uploaded.
+        return pipeline.Settings(top=top, layout=cfg.layout, language=cfg.language, style=cfg.style,
+                                 exclude=exclude, clip_prefix=f"{cfg.name}_{stamp}")
+
+    def queue(video_id: str, result: dict) -> None:
+        nonlocal free, needed
+        base = store.used_clips(cfg.name, video_id)["max_rank"]
+        run_dir = Path(result["source"]["video_path"]).parent
+        for clip, slot in zip(result["clips"], free):
+            store.add_post(cfg.name, video_id, base + clip["rank"], str(run_dir / clip["file"]),
+                           publish.clip_title(clip, result["source"]),
+                           publish.clip_description(clip, result["source"], cfg.tags, cfg.style), slot,
+                           clip.get("start"), clip.get("end"))
+            summary["queued"] += 1
+        summary["sources"].append(video_id)
+        free = free[len(result["clips"]):]
+        needed = len(free)
+
     if needed:
         for trend in find(cfg, skip=lambda vid: store.seen(cfg.name, vid), now=now, log=log):
             if cfg.require_heatmap and not trend.has_heatmap:
@@ -78,30 +100,79 @@ def run_channel(cfg: ChannelConfig, store: Store, runs_root: Path, dry_run: bool
                 continue
             log(f"[{cfg.name}] clipping {trend.id} {trend.title[:60]!r} ({trend.score:.0f} views/day)")
             try:
-                result = run_pipeline(trend.url, runs_root,
-                                      pipeline.Settings(top=needed, layout=cfg.layout, language=cfg.language,
-                                                        style=cfg.style))
+                result = run_pipeline(trend.url, runs_root, settings(needed, []))
             except Exception as e:
                 store.mark_source(cfg.name, trend.id, "failed", str(e), trend.title)
                 log(f"[{cfg.name}] failed on {trend.id}: {e}")
                 continue
-            store.mark_source(cfg.name, trend.id, "used", title=trend.title)
-            summary["sources"].append(trend.id)
-            run_dir = Path(result["source"]["video_path"]).parent
-            for clip, slot in zip(result["clips"], free):
-                store.add_post(cfg.name, trend.id, clip["rank"], str(run_dir / clip["file"]),
-                               publish.clip_title(clip, result["source"]),
-                               publish.clip_description(clip, result["source"], cfg.tags, cfg.style), slot)
-                summary["queued"] += 1
-            free = free[len(result["clips"]):]
-            needed = len(free)
+            store.mark_source(cfg.name, trend.id, "used", title=trend.title,
+                              duration_s=result["source"].get("duration_s"))
+            queue(trend.id, result)
             if not needed:
                 break
+
+    if needed:
+        reuse_long_videos(cfg, store, runs_root, run_pipeline, settings, queue, lambda: needed, log)
         if needed:
             log(f"[{cfg.name}] found clips for only {cfg.clips_per_day - needed} of {cfg.clips_per_day} slots")
 
     _upload_queue(cfg, store, now, dry_run, log, uploader, summary)
     return summary
+
+
+def clip_cap(duration_s: float | None, cfg: ChannelConfig) -> int:
+    """Most clips one source video may give: one per minutes_per_clip, and at least a day's worth.
+
+    A 15-min video gives one day of clips, as before; a 2-hour talk can fill several days.
+    """
+    if not duration_s:
+        return cfg.clips_per_day
+    return max(cfg.clips_per_day, int(duration_s / 60 / cfg.minutes_per_clip))
+
+
+def reuse_long_videos(cfg: ChannelConfig, store: Store, runs_root: Path, run_pipeline, settings,
+                      queue, needed, log: Log) -> None:
+    """When no new video is left, take more clips from sources this channel already used.
+
+    Least recently used first, so long videos take turns. Stretches already posted are left
+    out (the pipeline's `exclude`), so no moment is posted twice. A video is marked exhausted
+    when it reaches clip_cap or has no unused stretch left. Download and transcript are cached
+    in the run folder, so this costs only ranking and rendering.
+    """
+    for src in store.reusable(cfg.name):
+        if not needed():
+            return
+        vid = src["video_id"]
+        used = store.used_clips(cfg.name, vid)
+        if used["unknown"]:
+            continue    # posts from before clip times were stored: cannot rule out repeats
+        duration = src["duration_s"] or _cached_duration(runs_root, vid)
+        cap = clip_cap(duration, cfg)
+        if used["count"] >= cap:
+            store.mark_source(cfg.name, vid, "exhausted", f"{used['count']} clips taken (cap {cap})")
+            continue
+        log(f"[{cfg.name}] reusing {vid} {(src['title'] or '')[:50]!r}: {used['count']} of {cap} clips taken")
+        try:
+            result = run_pipeline(f"https://www.youtube.com/watch?v={vid}", runs_root,
+                                  settings(min(needed(), cap - used["count"]), used["intervals"]))
+        except pipeline.NothingLeft:
+            store.mark_source(cfg.name, vid, "exhausted", "no unused stretch left")
+            log(f"[{cfg.name}] {vid}: no unused stretch left")
+            continue
+        except Exception as e:
+            log(f"[{cfg.name}] reuse failed on {vid}: {e}")
+            continue
+        store.mark_source(cfg.name, vid, "used", title=src["title"] or "",
+                          duration_s=result["source"].get("duration_s"))   # moves it to the back
+        queue(vid, result)
+
+
+def _cached_duration(runs_root: Path, video_id: str) -> float | None:
+    try:
+        import json
+        return float(json.loads((runs_root / video_id / "meta.json").read_text())["duration_s"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def _upload_queue(cfg: ChannelConfig, store: Store, now: datetime, dry_run: bool, log: Log,

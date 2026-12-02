@@ -33,6 +33,7 @@ class ChannelConfig:
     require_heatmap: bool = True             # the eval: without one, the rule scorer is no better than random
     privacy: str = "public"                  # "private" while testing
     days_ahead: int = 2                      # never schedule further ahead than this
+    minutes_per_clip: float = 6.0            # a source gives at most one clip per 6 min (and at least a day's worth)
     category_id: str = "22"                  # YouTube category: 22 People & Blogs, 27 Education
     tags: list[str] = field(default_factory=list)
     search: list[str] = field(default_factory=list)   # queries for `cliprank trends --discover`
@@ -59,6 +60,8 @@ def _validate(cfg: ChannelConfig) -> ChannelConfig:
         raise ValueError(f"channel {cfg.name}: layout must be one of {', '.join(LAYOUTS)}")
     if cfg.style not in STYLES:
         raise ValueError(f"channel {cfg.name}: style must be one of {', '.join(STYLES)}")
+    if cfg.minutes_per_clip <= 0:
+        raise ValueError(f"channel {cfg.name}: minutes_per_clip must be more than 0")
     if cfg.privacy not in PRIVACY:
         raise ValueError(f"channel {cfg.name}: privacy must be one of {', '.join(PRIVACY)}")
     cfg.post_times = sorted(set(cfg.post_times))

@@ -3,7 +3,7 @@ import itertools
 import numpy as np
 import pytest
 
-from cliprank.candidates import (PROMO, Candidate, drop_promo, intro_cutoff, make_candidates, overlaps,
+from cliprank.candidates import (PROMO, Candidate, drop_promo, drop_used, intro_cutoff, make_candidates, overlaps,
                                  pick_top)
 from cliprank.features import FEATURE_NAMES, candidate_features, hook_strength, rms_db_frames
 from cliprank.score import heatmap_scores, position_scores, rule_scores, zscore
@@ -135,3 +135,10 @@ def test_heatmap_score_is_time_weighted_mean():
 def test_position_prefers_earlier():
     cands = [Candidate(100, 130, 0, 0), Candidate(70, 100, 0, 0)]
     assert pick_top(cands, position_scores(cands), k=1) == [1]
+
+
+def test_stretches_already_posted_are_left_out():
+    cands = make_candidates(ten_second_sentences(10), min_s=20, max_s=30)
+    left = drop_used(cands, [(30.0, 60.0)])
+    assert left and all(c.end <= 29.0 or c.start >= 61.0 for c in left)
+    assert drop_used(cands, []) == cands
