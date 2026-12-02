@@ -1,4 +1,5 @@
-yt-dlp==2026.10.26
+yt-dlp[default]==2026.11.23
+yt-dlp-ejs==0.8.0
 faster-whisper==1.2.1
 librosa==1.0.1
 lightgbm==4.7.0

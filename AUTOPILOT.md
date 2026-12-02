@@ -54,8 +54,9 @@ Run these from the project folder (`~/Desktop/cliprank`), with `.venv/bin/` in f
 
 - **Downloads fail (403, "Sign in to confirm")**: YouTube changed something. The daily job updates yt-dlp before every run; to do it by hand:
   ```bash
-  uv pip install --python .venv/bin/python --upgrade yt-dlp
+  uv pip install --python .venv/bin/python --upgrade "yt-dlp[default]"
   ```
+- **"n challenge solving failed" / missing formats**: yt-dlp needs a JavaScript runtime and its `yt-dlp-ejs` solver for YouTube. Install Deno (`brew install deno`) and the command above. The daily job has `/opt/homebrew/bin` on its PATH, so it finds Deno there.
 - **`RefreshError` / not signed in**: the consent screen is still in Testing, or access was revoked. Fix the status, then `cliprank channel login <name>` again.
 - **Uploads stay private**: older YouTube API rules lock uploads from unaudited projects to private, and Google's documentation currently disagrees about whether that still applies. If it does, YouTube's API audit form is free.
 - **`quotaExceeded`**: check *APIs & Services → YouTube Data API v3 → Quotas*. Failed uploads are retried on the next run.

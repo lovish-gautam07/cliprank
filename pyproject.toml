@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Paste a long video link, get ranked 9:16 clips with burned-in captions."
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "yt-dlp",
+    "yt-dlp[default]",
     "faster-whisper",
     "numpy",
 ]

@@ -194,7 +194,7 @@ def test_launchd_job_updates_ytdlp_then_runs(tmp_path):
     plist = plistlib.loads(build_plist(tmp_path, "07:30", "/opt/uv"))
     cmd = plist["ProgramArguments"][2]
     assert plist["StartCalendarInterval"] == {"Hour": 7, "Minute": 30}
-    assert cmd.index("--upgrade yt-dlp") < cmd.index("autopilot run")
+    assert cmd.index("--upgrade 'yt-dlp[default]'") < cmd.index("autopilot run")
     assert plist["WorkingDirectory"] == str(tmp_path.resolve())
     assert "yt-dlp" not in plistlib.loads(build_plist(tmp_path, "07:30", None))["ProgramArguments"][2]
 

@@ -97,7 +97,7 @@ Reproduce with `cliprank eval-prepare` (downloads audio, about 3 hours of CPU tr
 
 ## Setup
 
-Needs macOS or Linux, Python 3.12 (faster-whisper and LightGBM do not ship wheels for newer Pythons yet) and ffmpeg with libass (`brew install ffmpeg`).
+Needs macOS or Linux, Python 3.12 (faster-whisper and LightGBM do not ship wheels for newer Pythons yet) ffmpeg with libass (`brew install ffmpeg`) and Deno (`brew install deno`), which yt-dlp needs to solve YouTube's JavaScript challenges.
 
 ```bash
 uv venv --python 3.12 .venv

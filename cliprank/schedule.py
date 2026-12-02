@@ -1,8 +1,8 @@
 """Run the autopilot every day with macOS launchd, and tell you when a run goes wrong.
 
 launchd starts the job at the chosen time; if the Mac was asleep then, it runs the job as
-soon as the Mac wakes. Before each run it updates yt-dlp, the part that breaks when
-YouTube changes something.
+soon as the Mac wakes. Before each run it updates yt-dlp and its YouTube challenge solver (yt-dlp-ejs), the
+parts that break when YouTube changes something.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ def build_plist(project: Path, at: str, uv: str | None) -> bytes:
     python = project / ".venv" / "bin" / "python"
     steps = []
     if uv:
-        steps.append(f"'{uv}' pip install --quiet --python '{python}' --upgrade yt-dlp")
+        steps.append(f"'{uv}' pip install --quiet --python '{python}' --upgrade 'yt-dlp[default]'")
     steps.append(f"'{project / '.venv' / 'bin' / 'cliprank'}' autopilot run")
     log = project / "runs" / "autopilot.launchd.log"
     return plistlib.dumps({
