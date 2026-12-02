@@ -113,7 +113,7 @@ def test_cartoon_style_runs_before_the_layout():
         filter_graph("blur", "c.ass", 10.0, "anime")
 
 
-@pytest.mark.parametrize("layout, style", [("blur", "none"), ("crop", "none"), ("smart", "none"),
+@pytest.mark.parametrize("layout, style", [("blur", "none"), ("crop", "none"), ("smart", "none"), ("smartfull", "none"),
                                            ("blur", "cartoon"), ("crop", "cartoon")])
 def test_render_makes_a_vertical_clip(tiny_video, tmp_path, layout, style):
     out = render_clip(tiny_video, tmp_path / "out" / "clip_01.mp4", 1.0, 3.0,

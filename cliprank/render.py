@@ -22,13 +22,14 @@ W, H = 1080, 1920
 YELLOW = "&H0000D7FF&"  # ASS colours are &HAABBGGRR
 LATIN_FONT = "Arial Black"
 DEVANAGARI_FONT = "Kohinoor Devanagari"
-LAYOUTS = ("blur", "crop", "smart")
+LAYOUTS = ("blur", "crop", "smart", "smartfull")
 
 # Vertical positions (top of the text block, in pixels) per layout.
 POSITIONS = {
     "blur": {"title": 300, "caption": 1330},  # 16:9 frame sits at about y 616..1224
     "crop": {"title": 200, "caption": 1300},
     "smart": {"title": 110, "caption": 1380},  # 4:5 frame at y 300..1650; captions above Shorts' bottom UI
+    "smartfull": {"title": 220, "caption": 1250, "cap_size": 92},  # full screen; clear of Shorts' UI
 }
 SMART_W, SMART_H, SMART_Y = 1080, 1350, 300
 
@@ -125,7 +126,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{font},76,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,6,2,8,70,70,{pos['caption']},1
+Style: Cap,{font},{pos.get('cap_size', 76)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,1,6,2,8,70,70,{pos['caption']},1
 Style: Title,{font},80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,1,0,0,0,100,100,0,0,1,6,0,8,60,60,{pos['title']},1
 
 [Events]
@@ -193,6 +194,11 @@ def filter_graph(layout: str, ass_name: str, dur: float, style: str = "none",
                  f"[fg]crop=w='min(iw,ih*4/5)':h=ih:x='{crop_x}':y=0,"
                  f"scale={SMART_W}:{SMART_H}:force_original_aspect_ratio=decrease[fgs];"
                  f"[bgb][fgs]overlay=(W-w)/2:{SMART_Y},fps=30,subtitles=filename={ass_name}[vo]")
+    elif layout == "smartfull":
+        # A 9:16 window that follows the action: the clip fills the whole screen.
+        video = (f"{pre}{src}crop=w='min(iw,ih*9/16)':h=ih:x='{crop_x}':y=0,"
+                 f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                 f"fps=30,subtitles=filename={ass_name}[vo]")
     else:
         video = (f"{pre}{src}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
                  f"fps=30,subtitles=filename={ass_name}[vo]")
@@ -227,9 +233,9 @@ def render_clip(src: str | Path, out_path: Path, start: float, end: float, words
     # (full paths would need filtergraph escaping for ':' and '\\').
     src = str(Path(src).resolve())
     crop_x = "(iw-ow)/2"
-    if layout == "smart":
-        from cliprank.reframe import crop_x as shots_to_x, plan
-        crop_x = shots_to_x(plan(src, start, end - start))
+    if layout in ("smart", "smartfull"):
+        from cliprank.reframe import crop_x as keys_to_x, plan
+        crop_x = keys_to_x(plan(src, start, end - start, 4 / 5 if layout == "smart" else 9 / 16))
     cmd = ffmpeg_command(src, out_path.name, start, end, ass_path.name, layout, style, crop_x)
     subprocess.run(cmd, check=True, cwd=out_path.parent, capture_output=True)
     return out_path
