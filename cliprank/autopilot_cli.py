@@ -118,7 +118,7 @@ def _run(args) -> int:
         logfile.write(line + "\n")
         logfile.flush()
 
-    problems = []
+    problems, waiting = [], 0
     try:
         channels = load_channels(args.config)
         names = args.names or list(channels)
@@ -137,6 +137,7 @@ def _run(args) -> int:
                 continue
             log(f"[{name}] done: {s['queued']} queued, {s['uploaded']} uploaded, "
                 f"{s['failed']} failed, {s['rejected']} rejected")
+            waiting += s.get("waiting", 0)
             if s["failed"]:
                 problems.append(f"{name}: {s['failed']} upload(s) failed")
     except Exception as e:
@@ -144,6 +145,9 @@ def _run(args) -> int:
         log(f"ERROR {e}")
     finally:
         logfile.close()
+    if waiting and not args.dry_run:
+        notify("ClipRank: voice notes", f"{waiting} clip(s) wait for your voice. In Terminal: "
+               "cd ~/Desktop/cliprank && .venv/bin/cliprank serve, then open 127.0.0.1:8000/voice")
     if problems:
         notify("ClipRank autopilot", f"{len(problems)} problem(s): {problems[0][:120]}. See runs/autopilot.log")
         return 1

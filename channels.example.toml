@@ -25,6 +25,7 @@ max_age_days = 365
 # min_minutes = 5
 # max_minutes = 180
 # layout = "smartfull"       # 9:16 crop that follows the action; "smart" = 4:5 window, "blur", "crop"
+# commentary = false         # true: each clip waits for your voice note (cliprank serve, /voice)
 # style = "none"             # or "cartoon": flat colour and ink lines, ffmpeg filters only (about 54 s per 23 s clip on an M5)
 # require_heatmap = true     # only clip videos with YouTube's "Most replayed" graph
 # days_ahead = 2             # never schedule more than 2 days ahead

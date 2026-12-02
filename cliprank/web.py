@@ -1,6 +1,6 @@
 """Local web page: paste a YouTube link, watch the progress, preview and download the clips.
 
-    cliprank serve            # http://127.0.0.1:8000
+    cliprank serve            # http://127.0.0.1:8000, and /voice for commentary channels
 
 Binds to 127.0.0.1 only. Jobs run one at a time in a background thread (Whisper already
 uses every CPU core), and repeated links reuse the cached download and transcript.
@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field
 
@@ -62,7 +62,15 @@ class Job:
             return out
 
 
-def create_app(runs_root: Path = Path("runs"), runner: Runner | None = None) -> FastAPI:
+VOICE_TYPES = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/x-m4a": "m4a",
+               "audio/mpeg": "mp3", "audio/wav": "wav", "audio/x-wav": "wav", "audio/aiff": "aiff"}
+MAX_VOICE_BYTES = 8_000_000
+
+
+def create_app(runs_root: Path = Path("runs"), runner: Runner | None = None,
+               config: Path = Path("channels.toml"), voice_reader=None, voice_renderer=None,
+               uploader=None) -> FastAPI:
+    """voice_reader, voice_renderer and uploader are for tests; by default the real ones run."""
     if runner is None:
         from cliprank.pipeline import run as runner
     app = FastAPI(title="ClipRank", docs_url=None, redoc_url=None)
@@ -133,11 +141,91 @@ def create_app(runs_root: Path = Path("runs"), runner: Runner | None = None) -> 
         return FileResponse(path, media_type="video/mp4",
                             filename=f"{job.video_id}_clip_{rank:02d}.mp4")
 
+    # --- /voice: record commentary for clips that wait for it -------------------------------
+    voice_lock = threading.Lock()   # one render and upload at a time
+
+    def store():
+        from cliprank.store import Store
+        return Store(runs_root / "autopilot.db")
+
+    def waiting(post_id: int) -> dict:
+        post = store().post(post_id)
+        if post is None or post["status"] != "needs-voice":
+            raise HTTPException(404, "this clip is not waiting for a voice note")
+        return post
+
+    def upload_channel(channel: str) -> dict:
+        from datetime import datetime, timezone
+        from cliprank.autopilot import _upload_queue
+        from cliprank.channels import load_channels
+        cfg = load_channels(config)[channel]
+        summary = {"uploaded": 0, "failed": 0}
+        logs: list[str] = []
+        _upload_queue(cfg, store(), datetime.now(timezone.utc), False, logs.append, uploader, summary)
+        return {"uploaded": summary["uploaded"], "failed": summary["failed"], "log": logs[-3:]}
+
+    @app.get("/voice", response_class=HTMLResponse)
+    def voice_page() -> str:
+        return (STATIC / "voice.html").read_text(encoding="utf-8")
+
+    @app.get("/api/voice")
+    def voice_list() -> list[dict]:
+        return [{"id": p["id"], "channel": p["channel"], "publish_at": p["publish_at"], "title": p["title"],
+                 "quote": p["description"].split("\n", 1)[0], "video": f"/api/voice/{p['id']}/video"}
+                for p in store().waiting_for_voice()]
+
+    @app.get("/api/voice/{post_id}/video")
+    def voice_video(post_id: int) -> FileResponse:
+        path = Path(waiting(post_id)["file"])      # from our own database, never from the request
+        if not path.is_file():
+            raise HTTPException(404, "clip file missing")
+        return FileResponse(path, media_type="video/mp4")
+
+    @app.post("/api/voice/{post_id}")
+    async def voice_save(post_id: int, request: Request) -> dict:
+        post = waiting(post_id)
+        kind = (request.headers.get("content-type") or "").split(";")[0].strip()
+        if kind not in VOICE_TYPES:
+            raise HTTPException(415, f"send an audio recording ({', '.join(sorted(VOICE_TYPES))})")
+        body = await request.body()
+        if not body or len(body) > MAX_VOICE_BYTES:
+            raise HTTPException(413, "the recording is empty or too big")
+        clip = Path(post["file"])
+        voice_file = clip.with_name(f"{clip.stem}.voice.{VOICE_TYPES[kind]}")
+        voice_file.write_bytes(body)
+
+        def work() -> dict:
+            from cliprank import voice
+            read = voice_reader or voice.read_voice
+            render = voice_renderer or voice.render_with_voice
+            with voice_lock:
+                try:
+                    out = render(clip, read(voice_file))
+                except ValueError as e:
+                    raise HTTPException(400, str(e))
+                store().release(post_id, str(out))
+                return {"status": "queued", "file": out.name, **upload_channel(post["channel"])}
+        import anyio
+        return await anyio.to_thread.run_sync(work)
+
+    @app.post("/api/voice/{post_id}/without")
+    def voice_without(post_id: int) -> dict:
+        post = waiting(post_id)
+        with voice_lock:
+            store().release(post_id)
+            return {"status": "queued", **upload_channel(post["channel"])}
+
+    @app.post("/api/voice/{post_id}/skip")
+    def voice_skip(post_id: int) -> dict:
+        waiting(post_id)
+        store().expire(post_id)
+        return {"status": "expired"}
+
     return app
 
 
-def serve(runs_root: Path = Path("runs"), port: int = 8000) -> None:
+def serve(runs_root: Path = Path("runs"), port: int = 8000, config: Path = Path("channels.toml")) -> None:
     import uvicorn
 
-    print(f"ClipRank on http://127.0.0.1:{port}  (Ctrl+C to stop)")
-    uvicorn.run(create_app(runs_root), host="127.0.0.1", port=port, log_level="warning")
+    print(f"ClipRank on http://127.0.0.1:{port}  (voice notes: http://127.0.0.1:{port}/voice)  Ctrl+C to stop")
+    uvicorn.run(create_app(runs_root, config=config), host="127.0.0.1", port=port, log_level="warning")

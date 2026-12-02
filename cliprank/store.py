@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS posts (
 );
 """
 SOURCE_STATUSES = ("used", "rejected", "failed", "exhausted")   # exhausted: no good clips left
-POST_STATUSES = ("queued", "uploaded", "failed", "dry-run")
+POST_STATUSES = ("queued", "uploaded", "failed", "dry-run", "needs-voice", "expired")
+# needs-voice: a commentary channel's clip waiting for its voice note; expired: its slot passed first
 MAX_ATTEMPTS = 3
 
 
@@ -111,11 +112,34 @@ class Store:
     # --- posts -----------------------------------------------------------------------------
     def add_post(self, channel: str, video_id: str, rank: int, file: str, title: str,
                  description: str, publish_at: str, clip_start: float | None = None,
-                 clip_end: float | None = None) -> int:
+                 clip_end: float | None = None, status: str = "queued") -> int:
+        assert status in ("queued", "needs-voice")
         return self._write("INSERT INTO posts (channel, video_id, rank, file, title, description, publish_at, "
-                           "at, clip_start, clip_end) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                           "at, clip_start, clip_end, status) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                            (channel, video_id, rank, file, title, description, publish_at, _now(),
-                            clip_start, clip_end))
+                            clip_start, clip_end, status))
+
+    def post(self, post_id: int) -> dict | None:
+        rows = self._read("SELECT * FROM posts WHERE id=?", (post_id,))
+        return rows[0] if rows else None
+
+    def waiting_for_voice(self) -> list[dict]:
+        """Every channel's clips that wait for a voice note, soonest first."""
+        return self._read("SELECT * FROM posts WHERE status='needs-voice' ORDER BY publish_at")
+
+    def release(self, post_id: int, file: str | None = None) -> None:
+        """A waiting clip is ready to upload: with its voice-over file, or as it was."""
+        self._write("UPDATE posts SET status='queued', file=COALESCE(?, file), at=? "
+                    "WHERE id=? AND status='needs-voice'", (file, _now(), post_id))
+
+    def expire(self, post_id: int) -> None:
+        self._write("UPDATE posts SET status='expired', at=? WHERE id=? AND status='needs-voice'", (_now(), post_id))
+
+    def expire_waiting(self, channel: str, before: str) -> int:
+        """Clips still waiting for a voice note whose slot is too close or past: they are not posted."""
+        with closing(self._connect()) as db, db:
+            return db.execute("UPDATE posts SET status='expired', at=? WHERE channel=? AND "
+                              "status='needs-voice' AND publish_at <= ?", (_now(), channel, before)).rowcount
 
     def to_upload(self, channel: str) -> list[dict]:
         return self._read("SELECT * FROM posts WHERE channel=? AND status IN ('queued','failed') "
@@ -129,7 +153,7 @@ class Store:
 
     def scheduled(self, channel: str) -> list[str]:
         """publish_at of every post that is (or will be) on YouTube, oldest first."""
-        rows = self._read("SELECT publish_at FROM posts WHERE channel=? AND status != 'dry-run' "
+        rows = self._read("SELECT publish_at FROM posts WHERE channel=? AND status NOT IN ('dry-run', 'expired') "
                           "ORDER BY publish_at", (channel,))
         return [r["publish_at"] for r in rows]
 

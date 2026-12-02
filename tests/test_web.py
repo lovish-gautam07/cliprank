@@ -80,3 +80,67 @@ def test_errors_reach_the_page(tmp_path):
     job = client.post("/api/jobs", json={"url": VID}).json()
     done = wait_for(client, job["id"])
     assert done["status"] == "error" and "no speech found" in done["error"]
+
+
+# --- /voice --------------------------------------------------------------------------------------
+
+def voice_app(tmp_path, uploads):
+    from cliprank.store import Store
+    runs = tmp_path / "runs"
+    clip = runs / "v1" / "clips" / "talks_01.mp4"
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(b"fake mp4")
+    (tmp_path / "channels.toml").write_text('[channels.talks]\nsources = ["@vlogbrothers"]\npost_times = ["09:00"]\n'
+                                            'commentary = true\n')
+    store = Store(runs / "autopilot.db")
+    pid = store.add_post("talks", "v1", 1, str(clip), "Hook | Topic", "What was said.\n\nClip from ...",
+                         "2099-01-01T10:00:00+00:00", 10.0, 40.0, status="needs-voice")
+
+    def renderer(clip_file, voice):
+        out = clip_file.with_name(clip_file.stem + "_voice.mp4")
+        out.write_bytes(b"voiced " + voice)
+        return out
+
+    def uploader(file, body):
+        uploads.append((file.name, body["status"]))
+        return "yt0000001"
+    app = create_app(runs, runner=fake_runner, config=tmp_path / "channels.toml",
+                     voice_reader=lambda path: path.read_bytes(), voice_renderer=renderer, uploader=uploader)
+    return TestClient(app), store, pid
+
+
+def test_voice_page_lists_waiting_clips_and_serves_them(tmp_path):
+    client, store, pid = voice_app(tmp_path, [])
+    assert client.get("/voice").status_code == 200
+    posts = client.get("/api/voice").json()
+    assert [p["id"] for p in posts] == [pid] and posts[0]["quote"] == "What was said."
+    assert client.get(posts[0]["video"]).content == b"fake mp4"
+
+
+def test_saving_a_voice_note_renders_and_uploads_the_clip(tmp_path):
+    uploads = []
+    client, store, pid = voice_app(tmp_path, uploads)
+    r = client.post(f"/api/voice/{pid}", content=b"RIFF fake audio", headers={"Content-Type": "audio/webm"})
+    assert r.status_code == 200 and r.json()["uploaded"] == 1
+    post = store.post(pid)
+    assert post["status"] == "uploaded" and post["file"].endswith("talks_01_voice.mp4")
+    assert uploads == [("talks_01_voice.mp4", {"privacyStatus": "private", "selfDeclaredMadeForKids": False,
+                                               "publishAt": "2099-01-01T10:00:00+00:00"})]
+    assert client.get("/api/voice").json() == []
+    assert client.post(f"/api/voice/{pid}", content=b"x", headers={"Content-Type": "audio/webm"}).status_code == 404
+
+
+def test_voice_note_must_be_audio(tmp_path):
+    client, store, pid = voice_app(tmp_path, [])
+    assert client.post(f"/api/voice/{pid}", content=b"x", headers={"Content-Type": "text/html"}).status_code == 415
+    assert store.post(pid)["status"] == "needs-voice"
+
+
+def test_post_without_a_note_or_skip(tmp_path):
+    uploads = []
+    client, store, pid = voice_app(tmp_path, uploads)
+    assert client.post(f"/api/voice/{pid}/without").json()["uploaded"] == 1
+    assert uploads[0][0] == "talks_01.mp4"
+    client2, store2, pid2 = voice_app(tmp_path / "b", [])
+    assert client2.post(f"/api/voice/{pid2}/skip").json() == {"status": "expired"}
+    assert store2.post(pid2)["status"] == "expired"

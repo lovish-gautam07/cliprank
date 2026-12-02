@@ -20,6 +20,7 @@ from cliprank.transcript import Sentence, Word
 
 W, H = 1080, 1920
 YELLOW = "&H0000D7FF&"  # ASS colours are &HAABBGGRR
+BLUE = "&H00FFC83C&"    # the spoken word in your voice-over (#3CC8FF)
 LATIN_FONT = "Arial Black"
 DEVANAGARI_FONT = "Kohinoor Devanagari"
 LAYOUTS = ("blur", "crop", "smart", "smartfull")
@@ -113,8 +114,13 @@ def caption_chunks(words: Sequence[Word], max_words: int = 3, max_span: float = 
 
 
 def build_ass(words: Sequence[Word], clip_start: float, clip_end: float, title: str,
-              font: str, layout: str = "blur") -> str:
-    """ASS subtitle file for one clip. Times in `words` are source-video seconds."""
+              font: str, layout: str = "blur", voice_words: Sequence[Word] = (),
+              voice_end: float = 0.0) -> str:
+    """ASS subtitle file for one clip. Times in `words` are source-video seconds.
+
+    voice_words: your voice-over, in clip seconds. They are captioned with a blue highlight, and
+    the source's own captions start only after voice_end, so the two never overlap.
+    """
     pos = POSITIONS[layout]
     dur = clip_end - clip_start
     head = f"""[Script Info]
@@ -135,19 +141,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     lines = []
     if title:
         lines.append(f"Dialogue: 0,{ass_time(0)},{ass_time(dur)},Title,,0,0,0,,{ass_escape(title)}")
-    inside = [w for w in words if w.start >= clip_start - 1e-6 and w.end <= clip_end + 1e-6]
-    chunks = caption_chunks(inside)
+    inside = [w for w in words if w.start >= clip_start - 1e-6 and w.end <= clip_end + 1e-6
+              and w.start - clip_start >= voice_end]
+    lines += _caption_lines(caption_chunks(inside), clip_start, clip_end, YELLOW)
+    lines += _caption_lines(caption_chunks(list(voice_words)), 0.0, voice_end or dur, BLUE)
+    return head + "\n".join(lines) + "\n"
+
+
+def _caption_lines(chunks: list[list[Word]], offset: float, end: float, colour: str) -> list[str]:
+    """One Dialogue line per spoken word: its chunk on screen, that word highlighted."""
+    lines = []
     for ci, chunk in enumerate(chunks):
-        next_chunk_start = chunks[ci + 1][0].start if ci + 1 < len(chunks) else clip_end
+        next_chunk_start = chunks[ci + 1][0].start if ci + 1 < len(chunks) else end
         chunk_end = min(chunk[-1].end + 0.3, next_chunk_start)
         for wi, w in enumerate(chunk):
             t0 = w.start
             t1 = chunk[wi + 1].start if wi + 1 < len(chunk) else chunk_end
             text = " ".join(
-                f"{{\\c{YELLOW}}}{ass_escape(x.text)}{{\\r}}" if xi == wi else ass_escape(x.text)
+                f"{{\\c{colour}}}{ass_escape(x.text)}{{\\r}}" if xi == wi else ass_escape(x.text)
                 for xi, x in enumerate(chunk))
-            lines.append(f"Dialogue: 1,{ass_time(t0 - clip_start)},{ass_time(t1 - clip_start)},Cap,,0,0,0,,{text}")
-    return head + "\n".join(lines) + "\n"
+            lines.append(f"Dialogue: 1,{ass_time(t0 - offset)},{ass_time(t1 - offset)},Cap,,0,0,0,,{text}")
+    return lines
 
 
 STYLES = ("none", "cartoon")
@@ -168,7 +182,7 @@ CARTOON = ("hqdn3d=4:3:6:4,format=yuv444p,split[ca][cb];"
 
 
 def filter_graph(layout: str, ass_name: str, dur: float, style: str = "none",
-                 crop_x: str = "(iw-ow)/2") -> str:
+                 crop_x: str = "(iw-ow)/2", voice: tuple[float, float] | None = None) -> str:
     """crop_x: the smart layout's window position (reframe.crop_x); centred by default."""
     if layout not in LAYOUTS:
         raise ValueError(f"layout must be one of {LAYOUTS}")
@@ -203,17 +217,30 @@ def filter_graph(layout: str, ass_name: str, dur: float, style: str = "none",
         video = (f"{pre}{src}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
                  f"fps=30,subtitles=filename={ass_name}[vo]")
     fade_out = max(dur - 0.15, 0.0)
-    audio = (f"[0:a]afade=t=in:d=0.05,afade=t=out:st={fade_out:.3f}:d=0.15,"
-             f"loudnorm=I=-14:TP=-1.5:LRA=11[ao]")
+    fades = f"afade=t=in:d=0.05,afade=t=out:st={fade_out:.3f}:d=0.15"
+    if voice is None:
+        audio = f"[0:a]{fades},loudnorm=I=-14:TP=-1.5:LRA=11[ao]"
+    else:
+        # voice = (lead, end): your voice-over (input 1) starts at lead; the clip's own sound
+        # drops to 18% until just after it ends, then comes back.
+        lead, end = voice
+        audio = (f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo,{fades},"
+                 f"volume='if(lt(t,{end + 0.2:.2f}),0.18,1)':eval=frame[src];"
+                 f"[1:a]aformat=sample_rates=48000:channel_layouts=stereo,adelay={int(lead * 1000)}:all=1,"
+                 f"volume=1.3[vo1];"
+                 f"[src][vo1]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[ao]")
     return video + ";" + audio
 
 
 def ffmpeg_command(src: str, out_name: str, start: float, end: float, ass_name: str,
-                   layout: str = "blur", style: str = "none", crop_x: str = "(iw-ow)/2") -> list[str]:
+                   layout: str = "blur", style: str = "none", crop_x: str = "(iw-ow)/2",
+                   voice_file: str | None = None, voice: tuple[float, float] | None = None) -> list[str]:
     dur = end - start
+    extra = ["-i", voice_file] if voice_file else []
     return ["ffmpeg", "-y", "-nostdin", "-v", "error",
-            "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", src,
-            "-filter_complex", filter_graph(layout, ass_name, dur, style, crop_x),
+            "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", src, *extra,
+            "-filter_complex", filter_graph(layout, ass_name, dur, style, crop_x,
+                                            voice if voice_file else None),
             "-map", "[vo]", "-map", "[ao]",
             "-c:v", "libx264", "-crf", "21", "-preset", "medium", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
@@ -222,13 +249,20 @@ def ffmpeg_command(src: str, out_name: str, start: float, end: float, ass_name: 
 
 def render_clip(src: str | Path, out_path: Path, start: float, end: float, words: Sequence[Word],
                 title: str, language: str, layout: str = "blur", font: str | None = None,
-                style: str = "none") -> Path:
-    """Write out_path (.mp4) and its .ass captions next to it."""
+                style: str = "none", voice_file: str | None = None, voice_words: Sequence[Word] = (),
+                voice_lead: float = 0.3, voice_s: float = 0.0) -> Path:
+    """Write out_path (.mp4) and its .ass captions next to it.
+
+    With voice_file, your voice-over plays from voice_lead for voice_s seconds over the start of
+    the clip (voice_words: its words in voice-file seconds, captioned in blue).
+    """
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     ass_path = out_path.with_suffix(".ass")
-    ass_path.write_text(build_ass(words, start, end, title, font or font_for(language), layout),
-                        encoding="utf-8")
+    voice_end = voice_lead + voice_s if voice_file else 0.0
+    shifted = [Word(w.start + voice_lead, w.end + voice_lead, w.text) for w in voice_words]
+    ass_path.write_text(build_ass(words, start, end, title, font or font_for(language), layout,
+                                  shifted, voice_end), encoding="utf-8")
     # Run inside the output folder so the subtitles filter gets a plain file name
     # (full paths would need filtergraph escaping for ':' and '\\').
     src = str(Path(src).resolve())
@@ -236,7 +270,9 @@ def render_clip(src: str | Path, out_path: Path, start: float, end: float, words
     if layout in ("smart", "smartfull"):
         from cliprank.reframe import crop_x as keys_to_x, plan
         crop_x = keys_to_x(plan(src, start, end - start, 4 / 5 if layout == "smart" else 9 / 16))
-    cmd = ffmpeg_command(src, out_path.name, start, end, ass_path.name, layout, style, crop_x)
+    voice_arg = str(Path(voice_file).resolve()) if voice_file else None
+    cmd = ffmpeg_command(src, out_path.name, start, end, ass_path.name, layout, style, crop_x,
+                         voice_arg, (voice_lead, voice_end))
     subprocess.run(cmd, check=True, cwd=out_path.parent, capture_output=True)
     return out_path
 

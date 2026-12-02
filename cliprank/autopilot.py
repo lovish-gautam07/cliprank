@@ -61,6 +61,9 @@ def run_channel(cfg: ChannelConfig, store: Store, runs_root: Path, dry_run: bool
     tz = local_tz()
     summary = {"channel": cfg.name, "queued": 0, "uploaded": 0, "failed": 0, "rejected": 0, "sources": []}
 
+    expired = store.expire_waiting(cfg.name, (now + LEAD).isoformat(timespec="seconds"))
+    if expired:
+        log(f"[{cfg.name}] {expired} clip(s) got no voice note before their slot: not posted")
     upcoming = [p for p in store.scheduled(cfg.name) if p > now.isoformat(timespec="seconds")]
     free = next_slots(cfg.post_times, cfg.clips_per_day, now, set(upcoming), tz, cfg.days_ahead)
     if not free:
@@ -82,8 +85,11 @@ def run_channel(cfg: ChannelConfig, store: Store, runs_root: Path, dry_run: bool
         for clip, slot in zip(result["clips"], free):
             store.add_post(cfg.name, video_id, base + clip["rank"], str(run_dir / clip["file"]),
                            publish.clip_title(clip, result["source"]),
-                           publish.clip_description(clip, result["source"], cfg.tags, cfg.style), slot,
-                           clip.get("start"), clip.get("end"))
+                           publish.clip_description(clip, result["source"], cfg.tags, cfg.style,
+                                                    commentary=cfg.commentary), slot,
+                           clip.get("start"), clip.get("end"),
+                           status="needs-voice" if cfg.commentary else "queued")
+            write_render_note(run_dir / clip["file"], result, clip, cfg)
             summary["queued"] += 1
         summary["sources"].append(video_id)
         free = free[len(result["clips"]):]
@@ -116,8 +122,29 @@ def run_channel(cfg: ChannelConfig, store: Store, runs_root: Path, dry_run: bool
         if needed:
             log(f"[{cfg.name}] found clips for only {cfg.clips_per_day - needed} of {cfg.clips_per_day} slots")
 
+    if cfg.commentary:
+        waiting = sum(1 for p in store.waiting_for_voice() if p["channel"] == cfg.name)
+        summary["waiting"] = waiting
+        if waiting:
+            log(f"[{cfg.name}] {waiting} clip(s) wait for your voice note: cliprank serve, then /voice")
     _upload_queue(cfg, store, now, dry_run, log, uploader, summary)
     return summary
+
+
+def write_render_note(clip_file: Path, result: dict, clip: dict, cfg: ChannelConfig) -> None:
+    """Everything needed to render this clip again with a voice-over, next to the clip file.
+
+    clips.json is rewritten whenever the source is clipped again, so each clip keeps its own note.
+    """
+    import json
+    note = {"source": result["source"]["video_path"], "run_dir": str(Path(result["source"]["video_path"]).parent),
+            "start": clip.get("start"), "end": clip.get("end"), "title": clip.get("title", ""),
+            "language": result.get("language"), "model": result.get("model"),
+            "layout": cfg.layout, "style": cfg.style}
+    try:
+        clip_file.with_suffix(".render.json").write_text(json.dumps(note, indent=1))
+    except OSError:
+        pass   # the clip can still be posted; only a voice-over render would need the note
 
 
 def clip_cap(duration_s: float | None, cfg: ChannelConfig) -> int:

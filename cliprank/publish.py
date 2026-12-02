@@ -78,7 +78,7 @@ def clip_title(clip: dict, source: dict) -> str:
 
 
 def clip_description(clip: dict, source: dict, extra_tags: list[str] | None = None,
-                     style: str = "none") -> str:
+                     style: str = "none", commentary: bool = False) -> str:
     """Quote, then the credit and change note the CC BY licence asks for."""
     quote = _clean(clip.get("text") or "")
     if len(quote) > 300:
@@ -91,6 +91,7 @@ def clip_description(clip: dict, source: dict, extra_tags: list[str] | None = No
         f"Licence: Creative Commons Attribution 3.0 (CC BY), {CC_BY_URL}",
         "Changes: cut to a short clip, reframed to 9:16, "
         + ("redrawn in a cartoon style with video filters, " if style == "cartoon" else "")
+        + ("our own voice commentary added, " if commentary else "")
         + "captions and a title added.",
         "", tags,
     ]

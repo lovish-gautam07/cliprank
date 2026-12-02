@@ -377,3 +377,31 @@ def test_old_posts_get_their_clip_times_from_clips_json(tmp_path):
                        "2026-12-01T10:00:00+00:00")                   # stored without clip times
     assert Store(db).used_clips("talks", "v9") == {"count": 1, "max_rank": 1, "intervals": [(12.5, 40.0)],
                                                    "unknown": False}   # reopening fills them in
+
+
+def test_commentary_channel_holds_clips_for_a_voice_note_and_expires_missed_ones(tmp_path):
+    store, up, logs = Store(tmp_path / "a.db"), FakeUploader(), []
+    s = run_channel(cfg(commentary=True), store, tmp_path, now=NOW, log=logs.append,
+                    find=fake_finder(trend("v1")), run_pipeline=fake_pipeline(tmp_path), uploader=up)
+    assert s["queued"] == 3 and s["uploaded"] == 0 and s["waiting"] == 3 and up.bodies == []
+    assert {p["status"] for p in store.posts("talks")} == {"needs-voice"}
+    assert "Changes: cut to a short clip, reframed to 9:16, our own voice commentary added" in store.posts("talks")[0]["description"]
+    # two days later nothing was recorded: the clips whose slots passed are not posted
+    from datetime import timedelta
+    later = NOW + timedelta(days=2)
+    run_channel(cfg(commentary=True), store, tmp_path, now=later, log=logs.append,
+                find=fake_finder(), run_pipeline=fake_pipeline(tmp_path), uploader=up)
+    assert {p["status"] for p in store.posts("talks") if p["video_id"] == "v1"} == {"expired"}
+    assert any("got no voice note" in m for m in logs) and up.bodies == []
+
+
+def test_voice_captions_come_first_then_the_source_captions():
+    from cliprank.render import build_ass, filter_graph
+    from cliprank.transcript import Word
+    src = [Word(100.0 + i, 100.4 + i, f"src{i}") for i in range(10)]     # source words every second
+    voice = [Word(0.5, 0.9, "my"), Word(1.0, 1.4, "take")]
+    ass = build_ass(src, 100.0, 110.0, "Title", "Arial", "smartfull", voice, voice_end=3.0)
+    assert "my" in ass and "take" in ass and "&H00FFC83C&" in ass       # voice words, blue highlight
+    assert "src0" not in ass and "src2" not in ass and "src3" in ass   # source captions start after the voice
+    g = filter_graph("smartfull", "c.ass", 10.0, voice=(0.3, 3.0))
+    assert "adelay=300:all=1" in g and "volume='if(lt(t,3.20),0.18,1)'" in g and "amix=inputs=2" in g

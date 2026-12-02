@@ -59,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sv = sub.add_parser("serve", help="local web page: paste a link, download clips")
     sv.add_argument("--port", type=int, default=8000)
+    sv.add_argument("--config", type=Path, default=Path("channels.toml"))
     sv.add_argument("--out", type=Path, default=Path("runs"))
 
     tr = sub.add_parser("trends", help="show what is trending on a clip channel's sources")
@@ -113,7 +114,7 @@ def main(argv: list[str] | None = None) -> int:
         return eval_main(args.root, args.seed)
     elif args.cmd == "serve":
         from cliprank.web import serve
-        serve(args.out, args.port)
+        serve(args.out, args.port, args.config)
     return 0
 
 

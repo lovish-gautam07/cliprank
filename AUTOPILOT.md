@@ -37,6 +37,23 @@ Even with a clean licence, a channel made only of clips may not be accepted for 
 3. **Config:** `cp channels.example.toml channels.toml` and edit sources, posting times and tags. Keep `privacy = "private"` for the first runs.
 4. **Sign in:** `cliprank channel login talks` opens the browser; pick the clip channel. The token is stored in `~/.cliprank/tokens/` (readable only by you, never in the repo). `cliprank channel status` shows which YouTube channel each name posts to.
 
+## Voice commentary (for channels you want to monetize)
+
+YouTube's reused-content policy looks at the whole channel. Clips can qualify when the creator adds
+something of their own, such as commentary. With `commentary = true` on a channel, its clips are cut and
+scheduled as usual, but they wait (status `needs-voice`) instead of uploading:
+
+1. after the daily run, macOS shows "N clip(s) wait for your voice";
+2. run `cliprank serve` and open http://127.0.0.1:8000/voice. Each waiting clip is listed with its
+   video and the words in it. Record 5-15 s of your own take, listen back, and save;
+3. the clip is rendered again from its source with your voice over the start. The source sound drops
+   to 18% while you speak, your words get blue captions, and the description's change note says that
+   your own commentary was added. It is uploaded right away for its posting time.
+
+"Post without a note" uploads the clip as it is; "Don't post this clip" drops it. A clip that has no
+note 45 minutes before its posting time is not posted. With 5 posts a day this means about 5 short
+recordings a day per channel, so consider fewer `post_times` on commentary channels.
+
 ## Use
 
 ```bash

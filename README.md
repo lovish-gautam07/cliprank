@@ -114,6 +114,7 @@ cliprank run LINK_OR_FILE                 # 5 clips into runs/<id>/clips/, plus 
 cliprank run LINK --top 3 --layout crop   # centre crop instead of the smart crop
 cliprank run LINK --layout smart          # 4:5 window that follows the action in each shot
 cliprank run LINK --layout smartfull      # same, 9:16 full screen
+cliprank serve                            # local page; /voice records commentary for waiting clips
 cliprank run LINK --style cartoon         # redraw the clips as a cartoon (ffmpeg filters, no AI model)
 cliprank run LINK --scorer rules          # ignore the heatmap even if there is one
 cliprank run video.mp4 --min 15 --max 45  # local file, shorter clips
