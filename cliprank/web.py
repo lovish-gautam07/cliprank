@@ -32,7 +32,7 @@ Runner = Callable[..., dict]
 class JobRequest(BaseModel):
     url: str = Field(max_length=300)
     top: int = Field(default=5, ge=1, le=10)
-    layout: str = "blur"
+    layout: str = "smartfull"
 
 
 @dataclass

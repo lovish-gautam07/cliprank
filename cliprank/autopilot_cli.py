@@ -124,7 +124,11 @@ def _run(args) -> int:
         names = args.names or list(channels)
         store = Store(args.out / ("autopilot.dry.db" if args.dry_run else "autopilot.db"))
         log(f"autopilot start{' (dry run)' if args.dry_run else ''}: {', '.join(names)}")
+        from cliprank import publish
         for name in names:
+            if not args.dry_run and publish.signed_in_as(name) is None:
+                log(f"[{name}] skipped: not signed in yet (cliprank channel login {name})")
+                continue
             try:
                 s = run_channel(_pick(channels, name), store, args.out, dry_run=args.dry_run, log=log)
             except Exception as e:  # keep going with the other channels, but report it

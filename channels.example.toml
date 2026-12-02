@@ -8,19 +8,23 @@
 # policy forbids clips. `cliprank trends --discover "your topic"` suggests channels to check.
 sources = ["@vlogbrothers"]
 
-# Local times at which a clip goes public. One clip per time, every day.
-post_times = ["09:00", "13:00", "19:00"]
+# Local times at which a clip goes public. One clip per time, every day. These five are spread
+# over the afternoon and evening, when studies of Shorts find the most views (revisit with your
+# own YouTube Studio audience data after a week).
+post_times = ["16:00", "18:00", "19:30", "21:00", "22:30"]
 
-# Start with "private" to see the uploads in YouTube Studio first, then switch to "public".
-privacy = "private"
+# "private" uploads stay private (for a test run); "public" uploads go live at their post time.
+privacy = "public"
+
+# Evergreen topics: older videos that already have a "Most replayed" graph are fine.
+max_age_days = 365
 
 # Optional settings (defaults shown):
 # language = "en"            # skip language detection
-# max_age_days = 90          # only clip videos uploaded in the last 90 days
 # min_views = 10000
 # min_minutes = 5
 # max_minutes = 180
-# layout = "blur"            # or "crop", or "smart": a 4:5 window that follows the action, or "smartfull": the same at 9:16, full screen
+# layout = "smartfull"       # 9:16 crop that follows the action; "smart" = 4:5 window, "blur", "crop"
 # style = "none"             # or "cartoon": flat colour and ink lines, ffmpeg filters only (about 54 s per 23 s clip on an M5)
 # require_heatmap = true     # only clip videos with YouTube's "Most replayed" graph
 # days_ahead = 2             # never schedule more than 2 days ahead

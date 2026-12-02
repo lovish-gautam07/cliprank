@@ -33,7 +33,7 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("run", help="find and cut the best clips from a YouTube link or a video file")
     p.add_argument("source", help="YouTube link or id, or a path to a local video file")
     p.add_argument("--top", type=int, default=5, help="how many clips (default 5)")
-    p.add_argument("--layout", choices=LAYOUTS, default="blur")
+    p.add_argument("--layout", choices=LAYOUTS, default="smartfull")
     p.add_argument("--style", choices=STYLES, default="none", help="cartoon = redraw clips as a cartoon")
     p.add_argument("--scorer", choices=SCORERS, default="auto",
                    help="auto = replay heatmap when the video has one, else the rule scorer")

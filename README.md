@@ -36,7 +36,7 @@ link ──yt-dlp──▶ video + replay heatmap (if YouTube has one)
 | Candidates | `cliprank/candidates.py` | Every run of consecutive sentences lasting 20 to 60 s, so clips never start or end mid-sentence. The first 10% of the video (at least 60 s) is skipped by default, because replay curves peak in intros when people skip back. |
 | Score | `cliprank/features.py`, `cliprank/score.py` | `heatmap`: the time-weighted mean replay value over the clip. `rules`: a fixed-weight sum of z-scored features (below). `--scorer auto` uses the heatmap when the video has one. |
 | Pick | `cliprank/candidates.py` | Greedy non-maximum suppression: take the best, drop everything sharing a second with it, repeat. |
-| Render | `cliprank/render.py` | `blur` keeps the whole frame over a blurred copy; `crop` fills 9:16 from the centre. Up to 3 caption words on screen, the spoken word in yellow. The title is the most hook-like of the clip's first three sentences that fits in 9 words, whole or cut at a clause break, in the speaker's own words. The YouTube title adds the source's topic: `hook | topic`. |
+| Render | `cliprank/render.py`, `cliprank/reframe.py` | `smartfull` (default) fills 9:16 with a crop that follows the action: shots are found from sharp picture changes, and within a shot the window pans to where frames change most. `smart` is the same at 4:5 over a blurred copy; `blur` keeps the whole frame; `crop` fills 9:16 from the centre. Up to 3 caption words on screen, the spoken word in yellow. The title is the most hook-like of the clip's first three sentences that fits in 9 words, whole or cut at a clause break, in the speaker's own words. The YouTube title adds the source's topic: `hook | topic`. |
 
 ### The rule scorer
 
@@ -111,7 +111,7 @@ The Whisper models (about 0.5 GB for small, 1.6 GB for large-v3-turbo) download 
 
 ```bash
 cliprank run LINK_OR_FILE                 # 5 clips into runs/<id>/clips/, plus clips.json
-cliprank run LINK --top 3 --layout crop   # centre crop instead of blur
+cliprank run LINK --top 3 --layout crop   # centre crop instead of the smart crop
 cliprank run LINK --layout smart          # 4:5 window that follows the action in each shot
 cliprank run LINK --layout smartfull      # same, 9:16 full screen
 cliprank run LINK --style cartoon         # redraw the clips as a cartoon (ffmpeg filters, no AI model)

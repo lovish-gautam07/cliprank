@@ -26,7 +26,7 @@ SCORERS = ("auto", "rules", "heatmap")
 @dataclass
 class Settings:
     top: int = 5
-    layout: str = "blur"
+    layout: str = "smartfull"
     style: str = "none"          # "cartoon": ffmpeg cartoon filter (render.CARTOON)
     scorer: str = "auto"
     min_s: float = MIN_CLIP_S

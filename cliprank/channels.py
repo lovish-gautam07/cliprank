@@ -28,7 +28,7 @@ class ChannelConfig:
     min_views: int = 10_000
     min_minutes: float = 5.0
     max_minutes: float = 180.0
-    layout: str = "blur"
+    layout: str = "smartfull"                # 9:16 crop that follows the action (reframe.py)
     style: str = "none"                      # "cartoon": redraw clips with the cartoon filter
     require_heatmap: bool = True             # the eval: without one, the rule scorer is no better than random
     privacy: str = "public"                  # "private" while testing

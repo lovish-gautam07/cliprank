@@ -297,3 +297,16 @@ def test_right_client_file_is_locked_down(tmp_path):
     f.write_text('{"installed": {"client_id": "x", "client_secret": "y"}}')
     publish.check_client_secret(f)
     assert oct(f.stat().st_mode & 0o777) == "0o600"
+
+
+def test_a_channel_not_signed_in_yet_is_skipped_not_failed(tmp_path, monkeypatch):
+    from argparse import Namespace
+    from cliprank import autopilot_cli
+    monkeypatch.setenv("CLIPRANK_HOME", str(tmp_path / "home"))
+    (tmp_path / "channels.toml").write_text('[channels.later]\nsources = ["@vlogbrothers"]\npost_times = ["09:00"]\n')
+    called = []
+    monkeypatch.setattr(autopilot, "run_channel", lambda *a, **k: called.append(a))
+    args = Namespace(cmd="autopilot", action="run", names=[], dry_run=False,
+                     config=tmp_path / "channels.toml", out=tmp_path / "runs")
+    assert autopilot_cli.dispatch(args) == 0 and not called
+    assert "[later] skipped: not signed in yet" in (tmp_path / "runs" / "autopilot.log").read_text()
