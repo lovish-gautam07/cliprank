@@ -85,6 +85,12 @@ def test_title_prefers_a_complete_sentence_over_a_cut_one():
     assert make_title([long, short]) == "There the driver misses their normal braking point"
 
 
+def test_title_skips_a_bare_three_word_question():
+    agree = Sentence(words("Do you agree?"))
+    story = Sentence(words("It is the 28th of January 2006."))
+    assert make_title([agree, story]) == "It is the 28th of January 2006"
+
+
 def test_fit_title_skips_fragments_too_short_or_too_long():
     assert fit_title("The disaster.", 9) is None
     assert fit_title("Romeo and Juliet were never meant to survive the final act of the play", 9) is None

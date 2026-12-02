@@ -6,6 +6,7 @@ compares scorers on exactly the same candidates with exactly the same selection 
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Sequence
 
@@ -36,6 +37,27 @@ def intro_cutoff(duration_s: float, frac: float = 0.10, min_s: float = 60.0) -> 
     evaluation ignores that region. The pipeline uses the same rule by default.
     """
     return min(max(frac * duration_s, min_s), 0.5 * duration_s)
+
+
+# Calls to action and sponsor reads. Out of context they are useless as a clip, yet the replay
+# heatmap can rank an outro high (the tech channel's first public run picked "Do you agree? Let me know
+# in the comments below. ... my YouTube, Patreon and Ko-fi members").
+PROMO = re.compile(
+    r"\b(?:subscribe|subscribed|patreon|ko-?fi|sponsor(?:ed|s)?|brought to you by|"
+    r"let me know in the comments|in the comments below|comment below|"
+    r"notification bell|hit the bell|bell icon|channel members|wouldn't have been possible|"
+    r"thanks? (?:you )?for watching|see you (?:in the )?next (?:one|video|time)|"
+    r"links? (?:is |are )?in the description|use (?:the )?code|promo code)\b"
+    r"|सब्सक्राइब|बेल आइकन|कमेंट करके", re.I)
+
+
+def drop_promo(candidates: Sequence[Candidate], sentences: Sequence[Sentence]) -> list[Candidate]:
+    """Leave out candidates that contain a call to action or a sponsor read.
+
+    Kept apart from make_candidates so the evaluation's candidate set stays as it was.
+    """
+    promo = {i for i, s in enumerate(sentences) if PROMO.search(s.text)}
+    return [c for c in candidates if not any(i in promo for i in range(c.first, c.last + 1))]
 
 
 def make_candidates(sentences: Sequence[Sentence], min_s: float = MIN_CLIP_S,

@@ -12,7 +12,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from cliprank.audio import load_audio
-from cliprank.candidates import MAX_CLIP_S, MIN_CLIP_S, intro_cutoff, make_candidates, pick_top
+from cliprank.candidates import (MAX_CLIP_S, MIN_CLIP_S, drop_promo, intro_cutoff, make_candidates,
+                                 pick_top)
 from cliprank.features import candidate_features, rms_db_frames
 from cliprank.fetch import ProgressFn, Source, fetch
 from cliprank.render import font_for, make_title, padded_bounds, render_clip
@@ -76,6 +77,7 @@ def run(source_arg: str, runs_root: Path = Path("runs"), settings: Settings | No
     if not cands and skip:
         skip = 0.0  # a short video may have nothing after the intro cut-off
         cands = make_candidates(sentences, s.min_s, s.max_s)
+    cands = drop_promo(cands, sentences)
     if not cands:
         raise RuntimeError(f"no {s.min_s:g}-{s.max_s:g} s stretch of speech found in this video")
     feats = candidate_features(cands, sentences, rms_db_frames(samples))

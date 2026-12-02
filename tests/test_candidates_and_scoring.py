@@ -3,7 +3,8 @@ import itertools
 import numpy as np
 import pytest
 
-from cliprank.candidates import Candidate, intro_cutoff, make_candidates, overlaps, pick_top
+from cliprank.candidates import (PROMO, Candidate, drop_promo, intro_cutoff, make_candidates, overlaps,
+                                 pick_top)
 from cliprank.features import FEATURE_NAMES, candidate_features, hook_strength, rms_db_frames
 from cliprank.score import heatmap_scores, position_scores, rule_scores, zscore
 from cliprank.transcript import Sentence, Word
@@ -28,6 +29,17 @@ def test_candidates_respect_length_bounds_and_sentence_edges():
     for c in cands:
         assert 20 <= c.duration <= 60
         assert c.start == sents[c.first].start and c.end == sents[c.last].end
+
+
+def test_promo_and_outro_sentences_are_never_clipped():
+    sents = ten_second_sentences(10)
+    sents[7] = sentence(70.0, 79.5, "Do you agree? Let me know in the comments below.")
+    cands = drop_promo(make_candidates(sents, min_s=20, max_s=60), sents)
+    assert cands and all(not (c.first <= 7 <= c.last) for c in cands)
+    assert PROMO.search("This video is sponsored by Squarespace")
+    assert PROMO.search("thanks to my Patreon and Ko-fi members")
+    assert not PROMO.search("the subscription model changed how software is sold")
+    assert not PROMO.search("the comments section of the report was redacted")
 
 
 def test_candidates_skip_the_intro():

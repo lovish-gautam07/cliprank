@@ -48,7 +48,7 @@ def padded_bounds(words: Sequence[Word], start: float, end: float, duration: flo
     return new_start, new_end
 
 
-MIN_TITLE_WORDS = 3
+MIN_TITLE_WORDS = 4   # "Do you agree?" says nothing about the clip
 # Where a sentence can be cut and still read as a complete thought: punctuation, or before a
 # word that starts a new clause ("caught on CCTV, which is ..." -> "caught on CCTV").
 CLAUSE_BREAK = re.compile(r"\s*[,;:—–]\s+|\s+(?=(?:which|but|and|so|because|while|whereas)\s)", re.I)
@@ -78,9 +78,10 @@ def make_title(sentences: Sequence[Sentence], max_words: int = 9) -> str:
         title = fit_title(s.text, max_words)
         if title:
             return title
-    words = ranked[0].text.split()
+    best = next((s for s in ranked if len(s.text.split()) >= MIN_TITLE_WORDS), ranked[0])
+    words = best.text.split()
     if len(words) <= max_words:
-        return ranked[0].text.rstrip(".,;:।")
+        return best.text.rstrip(".,;:।")
     return " ".join(words[:max_words - 1]).rstrip(".,;:।") + "…"
 
 
