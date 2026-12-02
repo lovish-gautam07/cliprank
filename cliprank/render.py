@@ -22,13 +22,15 @@ W, H = 1080, 1920
 YELLOW = "&H0000D7FF&"  # ASS colours are &HAABBGGRR
 LATIN_FONT = "Arial Black"
 DEVANAGARI_FONT = "Kohinoor Devanagari"
-LAYOUTS = ("blur", "crop")
+LAYOUTS = ("blur", "crop", "smart")
 
 # Vertical positions (top of the text block, in pixels) per layout.
 POSITIONS = {
     "blur": {"title": 300, "caption": 1330},  # 16:9 frame sits at about y 616..1224
     "crop": {"title": 200, "caption": 1300},
+    "smart": {"title": 110, "caption": 1380},  # 4:5 frame at y 300..1650; captions above Shorts' bottom UI
 }
+SMART_W, SMART_H, SMART_Y = 1080, 1350, 300
 
 
 def font_for(language: str) -> str:
@@ -164,7 +166,9 @@ CARTOON = ("hqdn3d=4:3:6:4,format=yuv444p,split[ca][cb];"
            "[cflat][cink]blend=all_mode=multiply,format=yuv420p")
 
 
-def filter_graph(layout: str, ass_name: str, dur: float, style: str = "none") -> str:
+def filter_graph(layout: str, ass_name: str, dur: float, style: str = "none",
+                 crop_x: str = "(iw-ow)/2") -> str:
+    """crop_x: the smart layout's window position (reframe.crop_x); centred by default."""
     if layout not in LAYOUTS:
         raise ValueError(f"layout must be one of {LAYOUTS}")
     if style not in STYLES:
@@ -181,6 +185,14 @@ def filter_graph(layout: str, ass_name: str, dur: float, style: str = "none") ->
                  f"boxblur=30:3,eq=brightness=-0.25[bgb];"
                  f"[fg]scale={W}:{H}:force_original_aspect_ratio=decrease[fgs];"
                  f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2-40,fps=30,subtitles=filename={ass_name}[vo]")
+    elif layout == "smart":
+        # A 4:5 window that follows the action (reframe.py), shown big over the blurred frame.
+        video = (f"{pre}{src}split[bg][fg];"
+                 f"[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                 f"boxblur=30:3,eq=brightness=-0.25[bgb];"
+                 f"[fg]crop=w='min(iw,ih*4/5)':h=ih:x='{crop_x}':y=0,"
+                 f"scale={SMART_W}:{SMART_H}:force_original_aspect_ratio=decrease[fgs];"
+                 f"[bgb][fgs]overlay=(W-w)/2:{SMART_Y},fps=30,subtitles=filename={ass_name}[vo]")
     else:
         video = (f"{pre}{src}scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
                  f"fps=30,subtitles=filename={ass_name}[vo]")
@@ -191,11 +203,11 @@ def filter_graph(layout: str, ass_name: str, dur: float, style: str = "none") ->
 
 
 def ffmpeg_command(src: str, out_name: str, start: float, end: float, ass_name: str,
-                   layout: str = "blur", style: str = "none") -> list[str]:
+                   layout: str = "blur", style: str = "none", crop_x: str = "(iw-ow)/2") -> list[str]:
     dur = end - start
     return ["ffmpeg", "-y", "-nostdin", "-v", "error",
             "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", src,
-            "-filter_complex", filter_graph(layout, ass_name, dur, style),
+            "-filter_complex", filter_graph(layout, ass_name, dur, style, crop_x),
             "-map", "[vo]", "-map", "[ao]",
             "-c:v", "libx264", "-crf", "21", "-preset", "medium", "-pix_fmt", "yuv420p",
             "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
@@ -213,7 +225,12 @@ def render_clip(src: str | Path, out_path: Path, start: float, end: float, words
                         encoding="utf-8")
     # Run inside the output folder so the subtitles filter gets a plain file name
     # (full paths would need filtergraph escaping for ':' and '\\').
-    cmd = ffmpeg_command(str(Path(src).resolve()), out_path.name, start, end, ass_path.name, layout, style)
+    src = str(Path(src).resolve())
+    crop_x = "(iw-ow)/2"
+    if layout == "smart":
+        from cliprank.reframe import crop_x as shots_to_x, plan
+        crop_x = shots_to_x(plan(src, start, end - start))
+    cmd = ffmpeg_command(src, out_path.name, start, end, ass_path.name, layout, style, crop_x)
     subprocess.run(cmd, check=True, cwd=out_path.parent, capture_output=True)
     return out_path
 
