@@ -48,17 +48,39 @@ def padded_bounds(words: Sequence[Word], start: float, end: float, duration: flo
     return new_start, new_end
 
 
-def make_title(sentences: Sequence[Sentence], max_words: int = 9) -> str:
-    """Pick the most hook-like of the clip's first three sentences; shorten it if needed.
+MIN_TITLE_WORDS = 3
+# Where a sentence can be cut and still read as a complete thought: punctuation, or before a
+# word that starts a new clause ("caught on CCTV, which is ..." -> "caught on CCTV").
+CLAUSE_BREAK = re.compile(r"\s*[,;:—–]\s+|\s+(?=(?:which|but|and|so|because|while|whereas)\s)", re.I)
 
+
+def fit_title(text: str, max_words: int) -> str | None:
+    """The sentence, or the longest leading clause of it, if it has 3..max_words words."""
+    text = text.strip().rstrip(".,;:।")
+    if MIN_TITLE_WORDS <= len(text.split()) <= max_words:
+        return text
+    heads = [text[:m.start()].rstrip(".,;:।") for m in CLAUSE_BREAK.finditer(text)]
+    heads = [h for h in heads if MIN_TITLE_WORDS <= len(h.split()) <= max_words]
+    return max(heads, key=len) if heads else None
+
+
+def make_title(sentences: Sequence[Sentence], max_words: int = 9) -> str:
+    """Pick a hook from the clip's first three sentences, as a complete thought where possible.
+
+    Sentences are tried from most to least hook-like; the first that fits whole, or whose first
+    clause fits, wins. Only if none fits is the best one cut off with an ellipsis.
     This is extraction, not writing: the title is always the speaker's own words.
     """
     if not sentences:
         return ""
-    best = max(sentences[:3], key=hook_strength)  # max keeps the earliest on ties
-    words = best.text.split()
+    ranked = sorted(sentences[:3], key=hook_strength, reverse=True)  # stable: earliest on ties
+    for s in ranked:
+        title = fit_title(s.text, max_words)
+        if title:
+            return title
+    words = ranked[0].text.split()
     if len(words) <= max_words:
-        return best.text.rstrip(".,;:।")
+        return ranked[0].text.rstrip(".,;:।")
     return " ".join(words[:max_words - 1]).rstrip(".,;:।") + "…"
 
 

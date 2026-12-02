@@ -161,10 +161,30 @@ def test_private_channel_does_not_schedule(tmp_path):
 # --- titles and descriptions --------------------------------------------------------------------
 
 def test_clip_title_is_cleaned_and_capped():
-    assert publish.clip_title({"title": "Why <this> matters…"}, SOURCE) == "Why this matters"
+    assert publish.clip_title({"title": "Why <this> matters"}, SOURCE) == "Why this matters | The Productivity Lie"
     assert publish.clip_title({"title": ""}, SOURCE) == "The Productivity Lie"
     long = publish.clip_title({"title": "word " * 40}, SOURCE)
     assert len(long) <= 100 and long.endswith("…")
+
+
+TRAIN = {"title": "Crash at Over 110 MPH | The Santiago de Compostela Derailment | Plainly Difficult",
+         "channel": "Plainly Difficult"}
+
+
+def test_source_topic_is_the_named_part_without_the_channel():
+    assert publish.source_topic(TRAIN) == "The Santiago de Compostela Derailment"
+    assert publish.source_topic({"title": "How GPS Works: Satellites and Clocks", "channel": "x"}) == "How GPS Works"
+    assert publish.source_topic({"title": "", "channel": "x"}) == ""
+
+
+def test_clip_title_puts_the_hook_first_then_the_topic():
+    t = publish.clip_title({"title": "There the driver misses their normal braking point"}, TRAIN)
+    assert t == "There the driver misses their normal braking point | The Santiago de Compostela Derailment"
+    # topic left out when the hook already names it, or when both would not fit
+    assert publish.clip_title({"title": "Why the Santiago de Compostela Derailment happened"}, TRAIN) == \
+        "Why the Santiago de Compostela Derailment happened"
+    hook = "word " * 15
+    assert publish.clip_title({"title": hook}, TRAIN) == hook.strip()
 
 
 def test_description_credits_the_source_and_licence():

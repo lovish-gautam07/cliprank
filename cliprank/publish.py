@@ -40,9 +40,38 @@ def _clean(text: str) -> str:
     return re.sub(r"\s+", " ", text.replace("<", "").replace(">", "")).strip()
 
 
+def source_topic(source: dict) -> str:
+    """The most specific part of the source title, to tell viewers what the clip is about.
+
+    'Crash at Over 110 MPH | The Santiago de Compostela Derailment | Plainly Difficult'
+    -> 'The Santiago de Compostela Derailment' (the part with the most capitalised names,
+    leaving out the channel's own name).
+    """
+    title = _clean(source.get("title") or "")
+    channel = _clean(source.get("channel") or "").lower()
+    parts = [p.strip() for p in re.split(r"\s+[|•·–—-]\s+|:\s+", title)]
+    parts = [p for p in parts if p and p.lower() != channel]
+    if not parts:
+        return ""
+
+    def names(part: str) -> int:
+        return sum(w[:1].isupper() for w in part.split()[1:])
+    return max(parts, key=names)   # max keeps the earliest on ties
+
+
 def clip_title(clip: dict, source: dict) -> str:
-    title = _clean(clip.get("title") or "") or _clean(source.get("title") or "Clip")
-    title = title.rstrip("…").rstrip()
+    """The clip's hook, then what it is about: 'Hook | Source topic', within YouTube's limit.
+
+    The hook comes first because Shorts show only the start of a title.
+    """
+    hook = _clean(clip.get("title") or "")
+    topic = source_topic(source)
+    if not hook:
+        title = topic or _clean(source.get("title") or "") or "Clip"
+    elif topic and topic.lower() not in hook.lower() and len(hook) + 3 + len(topic) <= TITLE_MAX:
+        title = f"{hook} | {topic}"
+    else:
+        title = hook
     if len(title) > TITLE_MAX:
         title = title[:TITLE_MAX - 1].rsplit(" ", 1)[0] + "…"
     return title

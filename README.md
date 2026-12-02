@@ -36,7 +36,7 @@ link ──yt-dlp──▶ video + replay heatmap (if YouTube has one)
 | Candidates | `cliprank/candidates.py` | Every run of consecutive sentences lasting 20 to 60 s, so clips never start or end mid-sentence. The first 10% of the video (at least 60 s) is skipped by default, because replay curves peak in intros when people skip back. |
 | Score | `cliprank/features.py`, `cliprank/score.py` | `heatmap`: the time-weighted mean replay value over the clip. `rules`: a fixed-weight sum of z-scored features (below). `--scorer auto` uses the heatmap when the video has one. |
 | Pick | `cliprank/candidates.py` | Greedy non-maximum suppression: take the best, drop everything sharing a second with it, repeat. |
-| Render | `cliprank/render.py` | `blur` keeps the whole frame over a blurred copy; `crop` fills 9:16 from the centre. Up to 3 caption words on screen, the spoken word in yellow. The title is the most hook-like of the clip's first three sentences, in the speaker's own words. |
+| Render | `cliprank/render.py` | `blur` keeps the whole frame over a blurred copy; `crop` fills 9:16 from the centre. Up to 3 caption words on screen, the spoken word in yellow. The title is the most hook-like of the clip's first three sentences that fits in 9 words, whole or cut at a clause break, in the speaker's own words. The YouTube title adds the source's topic: `hook | topic`. |
 
 ### The rule scorer
 

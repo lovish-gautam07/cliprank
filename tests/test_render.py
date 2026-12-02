@@ -4,7 +4,7 @@ import subprocess
 import pytest
 
 from cliprank.render import (ass_escape, ass_time, build_ass, caption_chunks, ffmpeg_command,
-                             make_title, padded_bounds, render_clip)
+                             fit_title, make_title, padded_bounds, render_clip)
 from cliprank.transcript import Sentence, Word
 
 
@@ -70,6 +70,25 @@ def test_title_prefers_a_hook_and_shortens_long_lines():
     long = Sentence(words("this is a very long opening sentence that keeps going and going."))
     assert make_title([long]) == "this is a very long opening sentence that…"
     assert make_title([]) == ""
+
+
+def test_title_cuts_at_a_clause_instead_of_mid_phrase():
+    s = Sentence(words("The whole movement was caught on CCTV, which is rather shocking to watch "
+                       "and occurred at 8 .41pm."))
+    assert make_title([s]) == "The whole movement was caught on CCTV"
+
+
+def test_title_prefers_a_complete_sentence_over_a_cut_one():
+    long = Sentence(words("This curve had a reduction of speed down to 80 kilometers an hour or "
+                          "111 miles per hour for the next stretch."))
+    short = Sentence(words("There the driver misses their normal braking point."))
+    assert make_title([long, short]) == "There the driver misses their normal braking point"
+
+
+def test_fit_title_skips_fragments_too_short_or_too_long():
+    assert fit_title("The disaster.", 9) is None
+    assert fit_title("Romeo and Juliet were never meant to survive the final act of the play", 9) is None
+    assert fit_title("It is the 24th of July, 2013.", 9) == "It is the 24th of July, 2013"
 
 
 def test_ffmpeg_command_seeks_and_strips_metadata():
