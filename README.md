@@ -1,5 +1,7 @@
 # ClipRank
 
+[![tests](https://github.com/lovish-gautam07/cliprank/actions/workflows/ci.yml/badge.svg)](https://github.com/lovish-gautam07/cliprank/actions/workflows/ci.yml) [![licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
+
 Paste a long YouTube video (or a video file) and get its best moments back as vertical 9:16 clips with word-by-word captions, cut on your own laptop with free tools. It also comes with an evaluation that checks the picks against YouTube's own "Most replayed" data.
 
 ```bash
