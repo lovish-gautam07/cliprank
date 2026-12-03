@@ -14,6 +14,8 @@ The Productivity Lie  (12.7 min, en, Whisper small, scorer: heatmap, 1174 candid
 
 **Does the ranking work?** On 25 Creative Commons videos (21 English, 4 Hindi), measured against YouTube's replay heatmaps, the hand-set rule scorer does **not** beat random picks: NDCG@3 0.091 against 0.139. So ClipRank ranks by the replay heatmap whenever YouTube has one, and the autopilot only clips videos that have one. [Evaluation](#evaluation) has the details.
 
+Only clip videos you have the right to use: your own, a client's with permission, or Creative Commons Attribution (CC BY) videos with credit.
+
 **Autopilot:** for clip channels, `cliprank autopilot` finds what is trending on source channels you approved, keeps only videos it may legally clip, cuts them and schedules the uploads on YouTube every day. See [AUTOPILOT.md](AUTOPILOT.md).
 
 ## How it works
@@ -95,14 +97,27 @@ The weights were set by hand and committed (5baaf75) before any evaluation ran. 
 
 Reproduce with `cliprank eval-prepare` (downloads audio, about 3 hours of CPU transcription) and then `cliprank eval`.
 
-## Setup
+## Install
 
-Needs macOS or Linux, Python 3.12 (faster-whisper and LightGBM do not ship wheels for newer Pythons yet) ffmpeg with libass (`brew install ffmpeg`) and Deno (`brew install deno`), which yt-dlp needs to solve YouTube's JavaScript challenges.
+Needs macOS or Linux, Python 3.12, ffmpeg with libass, and Deno (yt-dlp uses it to solve YouTube's JavaScript challenges). On a Mac:
 
 ```bash
+brew install ffmpeg deno pipx
+pipx install --python python3.12 "cliprank[all]"
+cliprank run "https://www.youtube.com/watch?v=Fj-INVmmILo" --top 3
+cliprank serve        # the same in a local web page: http://127.0.0.1:8000
+```
+
+`cliprank[all]` adds the web page and YouTube uploading; plain `cliprank` is the command line only.
+
+### From source
+
+```bash
+git clone https://github.com/lovish-gautam07/cliprank && cd cliprank
 uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
-uv pip install --python .venv/bin/python -e .
+uv pip install --python .venv/bin/python -e ".[all,eval,test]"
+.venv/bin/pytest -q
 ```
 
 The Whisper models (about 0.5 GB for small, 1.6 GB for large-v3-turbo) download on first use.

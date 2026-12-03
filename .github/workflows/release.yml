@@ -1,0 +1,23 @@
+name: release
+
+# Push a tag like v0.1.0 to build the package and publish it on PyPI.
+# Uses PyPI trusted publishing: no API token is stored in this repository.
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  pypi:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: build
+        run: pip install build && python -m build
+      - name: publish
+        uses: pypa/gh-action-pypi-publish@release/v1

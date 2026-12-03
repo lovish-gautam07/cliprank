@@ -40,7 +40,7 @@ def intro_cutoff(duration_s: float, frac: float = 0.10, min_s: float = 60.0) -> 
 
 
 # Calls to action and sponsor reads. Out of context they are useless as a clip, yet the replay
-# heatmap can rank an outro high (the tech channel's first public run picked "Do you agree? Let me know
+# heatmap can rank an outro high (a clip channel's first public run picked "Do you agree? Let me know
 # in the comments below. ... my YouTube, Patreon and Ko-fi members").
 PROMO = re.compile(
     r"\b(?:subscribe|subscribed|patreon|ko-?fi|sponsor(?:ed|s)?|brought to you by|"
