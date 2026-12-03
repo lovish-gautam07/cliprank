@@ -129,7 +129,7 @@ def test_short_video_fills_slots_from_the_next_trend(tmp_path):
     assert pipe.calls == [("v1", 3), ("v2", 1)] and s["queued"] == 3      # only 3 slots, even if v2 gives 2
 
 
-def test_failed_upload_is_retried_next_run(tmp_path):
+def test_failed_upload_is_retried_next_run_in_a_free_slot(tmp_path):
     store = Store(tmp_path / "a.db")
     pipe = fake_pipeline(tmp_path)
     run_channel(cfg(), store, tmp_path, now=NOW, log=lambda m: None, find=fake_finder(trend("v1")),
@@ -140,7 +140,32 @@ def test_failed_upload_is_retried_next_run(tmp_path):
     s = run_channel(cfg(days_ahead=0), store, tmp_path, now=later, log=lambda m: None,
                     find=fake_finder(), run_pipeline=pipe, uploader=up)
     assert s["uploaded"] == 1
-    assert "publishAt" not in up.bodies[0]["status"] and up.bodies[0]["status"]["privacyStatus"] == "public"
+    # it missed 19:00, so it takes the next free slot (13:00 tomorrow; 09:00 is clip 3's) instead of
+    # going public at once at an odd hour
+    assert up.bodies[0]["status"]["publishAt"] == "2026-11-30T07:30:00+00:00"
+
+
+def test_uploads_stop_at_the_channels_24h_limit_and_wait(tmp_path):
+    store, logs = Store(tmp_path / "a.db"), []
+    up = FakeUploader()
+    s = run_channel(cfg(upload_limit_24h=2), store, tmp_path, now=NOW, log=logs.append,
+                    find=fake_finder(trend("v1")), run_pipeline=fake_pipeline(tmp_path), uploader=up)
+    assert s["uploaded"] == 2 and s["waiting_upload"] == 1 and len(up.bodies) == 2
+    assert sorted(p["status"] for p in store.posts("talks")) == ["queued", "uploaded", "uploaded"]
+
+
+def test_youtube_upload_limit_error_keeps_the_clip_without_using_an_attempt(tmp_path):
+    class LimitUploader(FakeUploader):
+        def __call__(self, file, body):
+            if file.name == "clip_02.mp4":
+                raise RuntimeError('HttpError 400 "uploadLimitExceeded"')
+            return super().__call__(file, body)
+    store, up = Store(tmp_path / "a.db"), LimitUploader()
+    s = run_channel(cfg(), store, tmp_path, now=NOW, log=lambda m: None,
+                    find=fake_finder(trend("v1")), run_pipeline=fake_pipeline(tmp_path), uploader=up)
+    assert s["uploaded"] == 1 and s["failed"] == 0 and len(up.bodies) == 1     # stopped after the error
+    waiting = [p for p in store.posts("talks") if p["status"] == "queued"]
+    assert len(waiting) == 2 and all(p["attempts"] == 0 for p in waiting)
 
 
 def test_dry_run_uploads_nothing(tmp_path):

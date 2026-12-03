@@ -31,6 +31,7 @@ class ChannelConfig:
     layout: str = "smartfull"                # 9:16 crop that follows the action (reframe.py)
     style: str = "none"                      # "cartoon": redraw clips with the cartoon filter
     commentary: bool = False                 # clips wait for your voice note (cliprank serve -> /voice)
+    upload_limit_24h: int = 10               # YouTube's per-channel cap (not published; a new channel hit it at 10)
     require_heatmap: bool = True             # the eval: without one, the rule scorer is no better than random
     privacy: str = "public"                  # "private" while testing
     days_ahead: int = 2                      # never schedule further ahead than this

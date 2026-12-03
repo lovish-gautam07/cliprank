@@ -95,7 +95,29 @@ def _autopilot(args) -> int:
         if not rows:
             print("no posts yet")
         return 0
+    if args.action == "upload":
+        return _upload_only(args)
     return _run(args)
+
+
+def _upload_only(args) -> int:
+    """Upload clips already queued (e.g. after the daily upload limit), without finding new videos."""
+    from datetime import datetime, timezone
+    from cliprank import publish
+    from cliprank.autopilot import _upload_queue, local_tz, reschedule_missed
+    from cliprank.store import Store
+    channels = load_channels(args.config)
+    store = Store(args.out / "autopilot.db")
+    now = datetime.now(timezone.utc)
+    for name in args.names or list(channels):
+        cfg = _pick(channels, name)
+        if publish.signed_in_as(name) is None:
+            continue
+        reschedule_missed(cfg, store, now, local_tz(), print)
+        s = {"uploaded": 0, "failed": 0}
+        _upload_queue(cfg, store, now, False, print, None, s)
+        print(f"[{name}] {s['uploaded']} uploaded, {s['failed']} failed, {s.get('waiting_upload', 0)} waiting")
+    return 0
 
 
 def _run(args) -> int:

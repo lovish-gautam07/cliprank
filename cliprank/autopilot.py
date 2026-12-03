@@ -64,6 +64,8 @@ def run_channel(cfg: ChannelConfig, store: Store, runs_root: Path, dry_run: bool
     expired = store.expire_waiting(cfg.name, (now + LEAD).isoformat(timespec="seconds"))
     if expired:
         log(f"[{cfg.name}] {expired} clip(s) got no voice note before their slot: not posted")
+    if not dry_run:
+        reschedule_missed(cfg, store, now, tz, log)
     upcoming = [p for p in store.scheduled(cfg.name) if p > now.isoformat(timespec="seconds")]
     free = next_slots(cfg.post_times, cfg.clips_per_day, now, set(upcoming), tz, cfg.days_ahead)
     if not free:
@@ -147,6 +149,21 @@ def write_render_note(clip_file: Path, result: dict, clip: dict, cfg: ChannelCon
         pass   # the clip can still be posted; only a voice-over render would need the note
 
 
+def reschedule_missed(cfg: ChannelConfig, store: Store, now: datetime, tz, log: Log) -> None:
+    """Clips not uploaded before their slot (upload limit, Mac switched off) take the next free
+    slots, instead of going public at once at an odd hour. New clips then fill only what is left,
+    so the channel still posts clips_per_day a day."""
+    late = (now + LEAD).isoformat(timespec="seconds")
+    missed = [p for p in store.to_upload(cfg.name) if p["publish_at"] <= late]
+    if not missed:
+        return
+    taken = {p for p in store.scheduled(cfg.name) if p > late}
+    slots = next_slots(cfg.post_times, len(missed), now, taken, tz, cfg.days_ahead + 1)
+    for post, slot in zip(missed, slots):
+        store.reschedule(post["id"], slot)
+    log(f"[{cfg.name}] {min(len(missed), len(slots))} clip(s) missed their slot: moved to the next free ones")
+
+
 def clip_cap(duration_s: float | None, cfg: ChannelConfig) -> int:
     """Most clips one source video may give: one per minutes_per_clip, and at least a day's worth.
 
@@ -212,10 +229,18 @@ def _upload_queue(cfg: ChannelConfig, store: Store, now: datetime, dry_run: bool
             store.mark_post(post["id"], "dry-run")
             log(f"[{cfg.name}] dry run: would upload {Path(post['file']).name} for {post['publish_at']}: {post['title']!r}")
         return
+    done_24h = store.uploads_since(cfg.name, (now - timedelta(hours=24)).isoformat(timespec="seconds"))
+    room = max(cfg.upload_limit_24h - done_24h, 0)
+    if room < len(pending):
+        log(f"[{cfg.name}] {done_24h} upload(s) in the last 24 h (limit {cfg.upload_limit_24h}): "
+            f"{len(pending) - room} clip(s) wait for the next run")
+        summary["waiting_upload"] = len(pending) - room
+    if not room:
+        return
     if uploader is None:
         creds = publish.credentials(cfg.name)
         uploader = lambda file, body: publish.upload(creds, file, body)
-    for post in pending:
+    for post in pending[:room]:
         publish_at = post["publish_at"] if cfg.privacy == "public" else None
         if publish_at and publish_at <= (now + timedelta(minutes=15)).isoformat(timespec="seconds"):
             publish_at = None   # its slot passed while it waited; publish now instead
@@ -224,6 +249,14 @@ def _upload_queue(cfg: ChannelConfig, store: Store, now: datetime, dry_run: bool
         try:
             vid = uploader(Path(post["file"]), body)
         except Exception as e:
+            if "uploadLimitExceeded" in str(e):
+                # The channel's own daily allowance, not this clip's fault: keep it queued (no
+                # attempt used) and stop trying the rest until the next run.
+                store.mark_post(post["id"], "queued", error="YouTube upload limit reached; retried next run")
+                summary["waiting_upload"] = summary.get("waiting_upload", 0) + 1
+                log(f"[{cfg.name}] YouTube's daily upload limit for this channel is reached: "
+                    f"the remaining clips go up on the next run")
+                break
             store.mark_post(post["id"], "failed", error=str(e))
             summary["failed"] += 1
             log(f"[{cfg.name}] upload failed for {Path(post['file']).name}: {e}")

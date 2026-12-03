@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
     ch.add_argument("--config", type=Path, default=Path("channels.toml"))
 
     ap = sub.add_parser("autopilot", help="daily: trending video -> clips -> scheduled YouTube uploads")
-    ap.add_argument("action", choices=["run", "posts", "install", "uninstall", "status"])
+    ap.add_argument("action", choices=["run", "upload", "posts", "install", "uninstall", "status"])
     ap.add_argument("names", nargs="*", help="channels to run (default: all in channels.toml)")
     ap.add_argument("--dry-run", action="store_true", help="find and cut clips but upload nothing")
     ap.add_argument("--at", default="07:30", help="daily run time for install, HH:MM (default 07:30)")

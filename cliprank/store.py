@@ -151,6 +151,14 @@ class Store:
                     "attempts=attempts + (? IN ('uploaded','failed')), at=? WHERE id=?",
                     (status, youtube_id, (error or "")[:500] or None, status, _now(), post_id))
 
+    def uploads_since(self, channel: str, since: str) -> int:
+        rows = self._read("SELECT COUNT(*) AS n FROM posts WHERE channel=? AND status='uploaded' AND at >= ?",
+                          (channel, since))
+        return rows[0]["n"]
+
+    def reschedule(self, post_id: int, publish_at: str) -> None:
+        self._write("UPDATE posts SET publish_at=? WHERE id=?", (publish_at, post_id))
+
     def scheduled(self, channel: str) -> list[str]:
         """publish_at of every post that is (or will be) on YouTube, oldest first."""
         rows = self._read("SELECT publish_at FROM posts WHERE channel=? AND status NOT IN ('dry-run', 'expired') "

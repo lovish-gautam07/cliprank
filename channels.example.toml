@@ -29,6 +29,7 @@ max_age_days = 365
 # style = "none"             # or "cartoon": flat colour and ink lines, ffmpeg filters only (about 54 s per 23 s clip on an M5)
 # require_heatmap = true     # only clip videos with YouTube's "Most replayed" graph
 # days_ahead = 2             # never schedule more than 2 days ahead
+# upload_limit_24h = 10      # YouTube's per-channel cap in any 24 h is not published; a new channel hit it at 10
 # minutes_per_clip = 6       # a long source video gives up to one clip per 6 minutes, over several days
 # category_id = "22"         # 22 People & Blogs, 27 Education, 24 Entertainment
 # tags = ["productivity"]    # added as hashtags and tags
